@@ -8,29 +8,34 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.security.Key;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
 /**
- * Bearer access JWT → SecurityContext.
- * Verifies RS256 signature using identity-service JWKS (not a shared HMAC secret).
+ * Bearer access JWT → SecurityContext. Verifies RS256 signatures with identity-service JWKS.
+ * Registered only inside the security filter chain (see {@link SecurityConfig}); the raw token is never logged.
  */
-@Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private final JwksKeyProvider jwksKeyProvider;
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
 
-    public JwtAuthFilter(JwksKeyProvider jwksKeyProvider) {
+    private final JwksKeyProvider jwksKeyProvider;
+    private final String issuer;
+
+    public JwtAuthFilter(JwksKeyProvider jwksKeyProvider, String issuer) {
         this.jwksKeyProvider = jwksKeyProvider;
+        this.issuer = issuer;
     }
 
     @Override
@@ -42,40 +47,59 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.startsWith("Bearer ")) {
             try {
-                String raw = header.substring(7);
                 Claims claims = Jwts.parser()
                         .keyLocator(new LocatorAdapter<Key>() {
                             @Override
-                            protected Key locate(JwsHeader header) {
-                                return jwksKeyProvider.getKey(header.getKeyId());
+                            protected Key locate(JwsHeader jwsHeader) {
+                                return jwksKeyProvider.getKey(jwsHeader.getKeyId());
                             }
                         })
+                        .requireIssuer(issuer)
                         .build()
-                        .parseSignedClaims(raw)
+                        .parseSignedClaims(header.substring(7))
                         .getPayload();
 
-                Long userId = Long.valueOf(claims.getSubject());
-                String email = claims.get("email", String.class);
-                List<String> permissions = permissions(claims);
-                var principal = new AuthenticatedUser(userId, email, permissions);
+                List<String> permissions = strings(claims.get("permissions"));
+                var principal = new AuthenticatedUser(
+                        Long.valueOf(claims.getSubject()),
+                        claims.get("email", String.class),
+                        strings(claims.get("roles")),
+                        permissions,
+                        longs(claims.get("orgIds")),
+                        claims.get("customerStatus", String.class)
+                );
                 var auth = new UsernamePasswordAuthenticationToken(
                         principal,
                         null,
                         AuthorityUtils.createAuthorityList(permissions.toArray(String[]::new))
                 );
                 SecurityContextHolder.getContext().setAuthentication(auth);
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                log.debug("Rejected bearer token: {}", ex.getClass().getSimpleName());
                 SecurityContextHolder.clearContext();
             }
         }
         filterChain.doFilter(request, response);
     }
 
-    private static List<String> permissions(Claims claims) {
-        Object raw = claims.get("permissions");
+    private static List<String> strings(Object raw) {
         if (raw instanceof Collection<?> c) {
             return c.stream().map(String::valueOf).toList();
         }
         return List.of();
+    }
+
+    private static List<Long> longs(Object raw) {
+        List<Long> result = new ArrayList<>();
+        if (raw instanceof Collection<?> c) {
+            for (Object o : c) {
+                try {
+                    result.add(Long.valueOf(String.valueOf(o)));
+                } catch (NumberFormatException ignored) {
+                    // non-numeric org ids are not used by wallet
+                }
+            }
+        }
+        return result;
     }
 }

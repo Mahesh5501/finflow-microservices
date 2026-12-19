@@ -1,5 +1,6 @@
 package com.finflow.commerce.order.application;
 
+import com.finflow.commerce.audit.AuditService;
 import com.finflow.commerce.order.domain.CommerceOrder;
 import com.finflow.commerce.order.domain.OrderItem;
 import com.finflow.commerce.order.domain.OrderStatus;
@@ -55,17 +56,20 @@ public class ReservationExpiryService {
     private final ProductRepository productRepository;
     private final PaymentOutboxRepository outboxRepository;
     private final CommerceEventPublisher eventPublisher;
+    private final AuditService auditService;
 
     public ReservationExpiryService(
             CommerceOrderRepository orderRepository,
             ProductRepository productRepository,
             PaymentOutboxRepository outboxRepository,
-            CommerceEventPublisher eventPublisher
+            CommerceEventPublisher eventPublisher,
+            AuditService auditService
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.outboxRepository = outboxRepository;
         this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
     }
 
     /**
@@ -146,11 +150,11 @@ public class ReservationExpiryService {
                     }
                 });
 
-        // Notify consumers that this order expired.
-        // Note: this publication currently happens before the surrounding
-        // database transaction commits.
+        // Notify consumers that this order expired (published as commerce.order.cancelled,
+        // reason RESERVATION_EXPIRED). The outbox row commits with this transaction.
         eventPublisher.publish(
                 CommerceEvents.of(order, CommerceEventType.ORDER_EXPIRED)
         );
+        auditService.record("ORDER_EXPIRED", AuditService.ORDER, order.getOrderId(), "status=EXPIRED");
     }
 }

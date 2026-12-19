@@ -5,9 +5,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import lombok.AccessLevel;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
 
 /**
  * Order domain persistence record created by OrderPlacementService in the same
@@ -21,8 +18,6 @@ import lombok.NoArgsConstructor;
  */
 @Entity
 @Table(name = "idempotency_keys")
-@Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class IdempotencyRecord {
 
     @Id
@@ -40,6 +35,9 @@ public class IdempotencyRecord {
 
     @Column(name = "request_hash", nullable = false, length = 64)
     private String requestHash;
+
+    protected IdempotencyRecord() {
+    }
 
     public IdempotencyRecord(
             String idempotencyKey,
@@ -74,5 +72,25 @@ public class IdempotencyRecord {
         this.customerUserId = customerUserId;
         this.orderId = orderId;
         this.requestHash = requestHash.toLowerCase();
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public Long getOrganisationId() {
+        return organisationId;
+    }
+
+    public Long getCustomerUserId() {
+        return customerUserId;
+    }
+
+    public Long getOrderId() {
+        return orderId;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 }

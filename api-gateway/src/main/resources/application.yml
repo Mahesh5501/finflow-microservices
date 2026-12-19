@@ -70,6 +70,9 @@ spring.cloud.gateway.server.webflux:
     # of the application add them.
     - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
 
+    # Internal service-to-service credentials must never be accepted from the internet.
+    - RemoveRequestHeader=X-Internal-Token
+
     # Limits the size of incoming request bodies.
     - name: RequestSize
       args:
@@ -122,43 +125,16 @@ spring.cloud.gateway.server.webflux:
   # - predicates: which incoming requests match this route.
   # - filters: protections applied to the matched request.
 
+  # Route order matters: the first matching predicate wins, so more specific
+  # prefixes (wallet's /api/v1/customer/wallet/**) come before broad ones
+  # (commerce's /api/v1/customer/**).
   routes:
 
-    # --------------------------------------------------------
-    # IDENTITY SERVICE
-    # --------------------------------------------------------
-
-    # Handles authentication, organization and public JWKS requests.
-    - id: identity
-      uri: ${identity.uri}
-      predicates:
-        # Comma-separated paths handled by Identity Service.
-        # /api/v1/auth/**        = authentication endpoints
-        # /api/v1/orgs/**        = organization endpoints
-        # /.well-known/jwks.json = public signing-key endpoint
-        - Path=/api/v1/auth/**,/api/v1/orgs/**,/api/v1/users/me,/.well-known/jwks.json
-      filters:
-        - name: CircuitBreaker
-          args:
-            name: identityCb
-            fallbackUri: forward:/fallback/identity
-        - *getRetry
-
-
-    # --------------------------------------------------------
-    # WALLET SERVICE
-    # --------------------------------------------------------
-
-    # Handles all APIs owned by Wallet Service:
-    # - /customer/wallet shopper API, user-to-wallet lookup, deposits/withdrawals/top-ups
+    # Wallet: wallets, own ledger, P2P, bank<->wallet saga.
     - id: wallet
       uri: ${wallet.uri}
       predicates:
-        # ** matches the remaining path segments.
-        # Examples:
-        # /api/v1/wallets/42
-        # /api/v1/wallets/42/deposits
-        - Path=/api/v1/customer/wallet/**,/api/v1/users/*/wallet,/api/v1/wallets/**
+        - Path=/api/v1/customer/wallet/**,/api/v1/users/*/wallet,/api/v1/wallets/**,/api/v1/admin/wallets/**
       filters:
         - name: CircuitBreaker
           args:
@@ -166,15 +142,58 @@ spring.cloud.gateway.server.webflux:
             fallbackUri: forward:/fallback/wallet
         - *getRetry
 
+    # Identity: auth, tokens, JWKS, customer profile, KYC, roles, orgs.
+    - id: identity
+      uri: ${identity.uri}
+      predicates:
+        - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/orgs/**,/api/v1/customers/**,/api/v1/kyc/**,/api/v1/admin/users/**,/api/v1/admin/customers/**,/api/v1/admin/kyc/**,/api/v1/admin/audit,/.well-known/jwks.json
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: identityCb
+            fallbackUri: forward:/fallback/identity
+        - *getRetry
 
-    # --------------------------------------------------------
-    # COMMERCE SERVICE
-    # --------------------------------------------------------
+    # Core banking: accounts, double-entry ledger, transfers, statements.
+    - id: banking
+      uri: ${banking.uri}
+      predicates:
+        - Path=/api/v1/accounts/**,/api/v1/transactions/**,/api/v1/transfers/**,/api/v1/journals/**,/api/v1/admin/accounts/**,/api/v1/admin/ledger/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: bankingCb
+            fallbackUri: forward:/fallback/banking
+        - *getRetry
 
+    # Credit: credit cards, billing, disputes, loans.
+    - id: credit
+      uri: ${credit.uri}
+      predicates:
+        - Path=/api/v1/cards/**,/api/v1/card-applications/**,/api/v1/card-limit-requests/**,/api/v1/card-payments/**,/api/v1/card-accounts/**,/api/v1/statements/**,/api/v1/disputes/**,/api/v1/loans/**,/api/v1/loan-applications/**,/api/v1/admin/billing/**,/api/v1/admin/cards/**,/api/v1/admin/loans/**,/api/v1/admin/disputes/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: creditCb
+            fallbackUri: forward:/fallback/credit
+        - *getRetry
+
+    # Notifications: in-app inbox, preferences, admin retry.
+    - id: notification
+      uri: ${notification.uri}
+      predicates:
+        - Path=/api/v1/notifications/**,/api/v1/admin/notifications/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: notificationCb
+            fallbackUri: forward:/fallback/notification
+        - *getRetry
+
+    # Commerce: catalogue, cart, coupons, orders, returns (broad prefixes last).
     - id: commerce
       uri: ${commerce.uri}
       predicates:
-        # Commerce owns product, order, cart, coupon, return and category-related endpoints.
         - Path=/api/v1/customer/**,/api/v1/merchant/**,/api/v1/health/**
       filters:
         - name: CircuitBreaker
@@ -184,104 +203,47 @@ spring.cloud.gateway.server.webflux:
         - *getRetry
 
 
-    # --------------------------------------------------------
-    # NOTIFICATION SERVICE
-    # --------------------------------------------------------
-
-    - id: notification
-      uri: ${notification.uri}
-      predicates:
-        # All notification API requests are sent to Notification Service.
-        - Path=/api/v1/notifications/**
-      filters:
-        - name: CircuitBreaker
-          args:
-            name: notificationCb
-            fallbackUri: forward:/fallback/notification
-        - *getRetry
-
-
 # ============================================================
 # 4. RESILIENCE4J CONFIGURATION
 # ============================================================
 
 resilience4j:
-
-  # ----------------------------------------------------------
-  # CIRCUIT BREAKER
-  # ----------------------------------------------------------
-  # Circuit breakers monitor failures and temporarily stop sending requests to an unhealthy downstream service.
-
   circuitbreaker:
-
-    # Shared default configuration. Individual circuit breakers inherit these values.
     configs:
       default:
-
-        # Number of recent calls considered when calculating the failure percentage.
         slidingWindowSize: 20
-
-        # Open the circuit when at least 50% of the recorded calls fail.
         failureRateThreshold: 50
-
-        # How long the circuit remains OPEN before recovery testing.
         waitDurationInOpenState: 10s
-
-        # Number of trial calls permitted when the circuit is HALF_OPEN.
         permittedNumberOfCallsInHalfOpenState: 5
-
-        # Automatically move from OPEN to HALF_OPEN after the wait duration.
-        # Without this, an additional request may be needed to trigger transition.
         automaticTransitionFromOpenToHalfOpenEnabled: true
-
-
-    # Separate circuit-breaker instances for each downstream service.
-    # Each instance inherits the common default configuration.
     instances:
-
-      # Protects Identity Service.
       identityCb:
         baseConfig: default
-
-      # Protects Wallet Service.
+      bankingCb:
+        baseConfig: default
+      creditCb:
+        baseConfig: default
       walletCb:
         baseConfig: default
-
-      # Protects Commerce Service.
       commerceCb:
         baseConfig: default
-
-      # Protects Notification Service.
       notificationCb:
         baseConfig: default
 
-
-  # ----------------------------------------------------------
-  # TIME LIMITER
-  # ----------------------------------------------------------
-  # Limits the duration of supported asynchronous operations. This is separate from the HTTP connection timeout above.
-
   timelimiter:
-
-    # Shared default timeout configuration.
     configs:
       default:
-
-        # Maximum duration allowed for a protected operation. After 5 seconds, the time limiter reports a timeout.
         timeoutDuration: 5s
-
-
-    # Associate the timeout configuration with each service instance.
     instances:
-
       identityCb:
         baseConfig: default
-
+      bankingCb:
+        baseConfig: default
+      creditCb:
+        baseConfig: default
       walletCb:
         baseConfig: default
-
       commerceCb:
         baseConfig: default
-
       notificationCb:
         baseConfig: default

@@ -5,6 +5,7 @@ import com.finflow.identity.auth.dto.DevTokenResponse;
 import com.finflow.identity.organization.dto.OrgResponse;
 import com.finflow.identity.auth.dto.RegisterResponse;
 import com.finflow.identity.auth.dto.UserProfileResponse;
+import com.finflow.identity.organization.application.OrgService;
 import com.finflow.identity.organization.domain.OrgRole;
 import com.finflow.identity.exception.ApiException;
 import com.finflow.identity.security.JwtService;
@@ -55,6 +56,11 @@ class AuthServiceTest {
         Claims claims = jwtService.parse(login.accessToken());
         assertEquals(String.valueOf(created.userId()), claims.getSubject());
         assertEquals("demo@finflow.test", claims.get("email", String.class));
+        assertEquals("finflow-identity", claims.getIssuer());
+        assertNotNull(claims.getId());
+        assertEquals(java.util.List.of("CUSTOMER"), claims.get("roles"));
+        assertEquals("PENDING_KYC", claims.get("customerStatus", String.class));
+        assertEquals(900, login.expiresInSeconds());
         assertFalse(jwtService.jwks().get("keys").toString().isBlank());
     }
 
@@ -118,6 +124,7 @@ class AuthServiceTest {
         assertTrue(login.orgIds().contains(org.orgId()));
         assertTrue(login.permissions().contains("org:manage"));
         assertTrue(login.permissions().contains("wallet:write"));
+        assertTrue(login.permissions().contains("commerce:merchant"));
     }
 
     @Test

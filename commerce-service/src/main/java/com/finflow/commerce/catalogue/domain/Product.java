@@ -1,10 +1,17 @@
 package com.finflow.commerce.catalogue.domain;
 
 import com.finflow.commerce.exception.ApiException;
-import jakarta.persistence.*;
-import lombok.AccessLevel;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 
@@ -27,13 +34,9 @@ import java.math.BigDecimal;
  */
 // @Entity makes this class managed by JPA.
 // @Table explicitly selects the database table.
-// Lombok @Getter generates read-only accessors so callers can inspect state without getting unrestricted setters.
+// Read-only accessors let callers inspect state without getting unrestricted setters.
 @Entity
 @Table(name = "products")
-@Getter
-// JPA needs a no-argument constructor to hydrate an entity from a row.
-// PROTECTED prevents ordinary application code from creating an invalid, partially initialised Product with `new Product()`.
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Product {
 
     // @Id marks the primary key; @GeneratedValue delegates ID creation to the database identity/auto-increment mechanism.
@@ -64,6 +67,7 @@ public class Product {
     // STRING persists values such as ACTIVE, not ordinal numbers (0, 1).
     // Reordering enum constants therefore will not corrupt existing rows.
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private ProductStatus status;
 
@@ -71,6 +75,11 @@ public class Product {
     // If another transaction updated this row first, the update affects zero rows and a concurrency conflict is raised instead of silently overwriting newer stock.
     @Version
     private Long version;
+
+    // JPA needs a no-argument constructor to hydrate an entity from a row.
+    // PROTECTED prevents ordinary application code from creating an invalid, partially initialised Product.
+    protected Product() {
+    }
 
     /**
      * Creates a valid new product. Validation lives here as well as at the API boundary so non-HTTP callers cannot bypass core product invariants.
@@ -181,5 +190,37 @@ public class Product {
         if (unitPrice == null || unitPrice.signum() <= 0) {
             throw ApiException.badRequest("Unit price must be positive");
         }
+    }
+
+    public Long getProductId() {
+        return productId;
+    }
+
+    public Long getOrganisationId() {
+        return organisationId;
+    }
+
+    public Long getCategoryId() {
+        return categoryId;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public BigDecimal getUnitPrice() {
+        return unitPrice;
+    }
+
+    public int getAvailableQuantity() {
+        return availableQuantity;
+    }
+
+    public ProductStatus getStatus() {
+        return status;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 }

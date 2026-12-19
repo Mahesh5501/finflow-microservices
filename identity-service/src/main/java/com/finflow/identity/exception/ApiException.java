@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 /**
  * One domain exception for all business failures.
  * Interview: map {@code code} + HTTP status in a single {@code @RestControllerAdvice}
- * instead of one exception class per error type.
+ * (RFC 7807 problem response) instead of one exception class per error type.
  */
 @Getter
 public class ApiException extends RuntimeException {
@@ -18,6 +18,10 @@ public class ApiException extends RuntimeException {
         super(message);
         this.status = status;
         this.code = code;
+    }
+
+    public static ApiException badRequest(String code, String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, code, message);
     }
 
     public static ApiException conflict(String code, String message) {
@@ -32,8 +36,20 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", message);
     }
 
+    public static ApiException forbidden(String code, String message) {
+        return new ApiException(HttpStatus.FORBIDDEN, code, message);
+    }
+
     public static ApiException notFound(String message) {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message);
+    }
+
+    public static ApiException notFound(String code, String message) {
+        return new ApiException(HttpStatus.NOT_FOUND, code, message);
+    }
+
+    public static ApiException unprocessable(String code, String message) {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, code, message);
     }
 
     public static ApiException tooManyRequests(String message) {

@@ -1,5 +1,6 @@
 package com.finflow.commerce.order.application;
 
+import com.finflow.commerce.audit.AuditService;
 import com.finflow.commerce.order.domain.CommerceOrder;
 import com.finflow.commerce.order.domain.OrderItem;
 import com.finflow.commerce.order.domain.OrderStatus;
@@ -69,6 +70,9 @@ public class PaymentSettlementService {
     // Publishes the ORDER_PAID event after successful settlement.
     private final CommerceEventPublisher eventPublisher;
 
+    // Records every payment outcome and refund attempt.
+    private final AuditService auditService;
+
     // Constructor injection makes all dependencies explicit.
     public PaymentSettlementService(
             CommerceOrderRepository orderRepository,
@@ -76,7 +80,8 @@ public class PaymentSettlementService {
             ProductRepository productRepository,
             PaymentGateway paymentPort,
             TransactionTemplate transactionTemplate,
-            CommerceEventPublisher eventPublisher
+            CommerceEventPublisher eventPublisher,
+            AuditService auditService
     ) {
         this.orderRepository = orderRepository;
         this.outboxRepository = outboxRepository;
@@ -84,6 +89,7 @@ public class PaymentSettlementService {
         this.paymentPort = paymentPort;
         this.transactionTemplate = transactionTemplate;
         this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
     }
 
     /**
@@ -137,27 +143,18 @@ public class PaymentSettlementService {
                         snapshot.getCustomerUserId(),
                         snapshot.getTotalAmount(),
                         snapshot.getCurrencyCode(),
-                        "commerce-pay-" + snapshot.getOrderId(),
+                        chargeIdempotencyKey(snapshot.getOrderId()),
                         accessToken,
                         parseHint(outbox.getSandboxHint())
                 )
         );
 
         // Apply the provider's result in a short database transaction.
-        CommerceOrder settled = transactionTemplate.execute(
+        // ORDER_PAID is written to the domain-event outbox inside that TX
+        // so commit + event intent are atomic; the relay publishes after commit.
+        return transactionTemplate.execute(
                 status -> applyChargeResult(orderId, payment)
         );
-
-        // Publish ORDER_PAID only when the resulting order is confirmed.
-        // Note: publication is outside the transaction callback, but this
-        // implementation still does not provide durable event delivery.
-        if (settled != null && settled.getStatus() == OrderStatus.CONFIRMED) {
-            eventPublisher.publish(
-                    CommerceEvents.of(settled, CommerceEventType.ORDER_PAID)
-            );
-        }
-
-        return settled;
     }
 
     /**
@@ -173,7 +170,7 @@ public class PaymentSettlementService {
                         order.getCustomerUserId(),
                         order.getPaymentWalletId(),
                         order.getTotalAmount(),
-                        "commerce-refund-" + order.getOrderId(),
+                        refundIdempotencyKey(order.getOrderId()),
                         accessToken
                 )
         );
@@ -181,6 +178,8 @@ public class PaymentSettlementService {
         // A refund is considered successful only when the provider
         // explicitly reports APPROVED.
         if (refund.outcome() != PaymentOutcome.APPROVED) {
+            auditService.recordFailure("ORDER_REFUND", AuditService.ORDER, order.getOrderId(),
+                    "outcome=" + refund.outcome() + " code=" + refund.failureCode());
             throw ApiException.conflict(
                     "REFUND_FAILED",
                     "Wallet refund failed: "
@@ -189,6 +188,18 @@ public class PaymentSettlementService {
                             : refund.failureCode())
             );
         }
+        auditService.record("ORDER_REFUND", AuditService.ORDER, order.getOrderId(),
+                "amount=" + order.getTotalAmount() + " walletTx=" + refund.walletTransactionId());
+    }
+
+    /** Stable per order so wallet-service dedupes retried debits; at most one charge per order. */
+    public static String chargeIdempotencyKey(Long orderId) {
+        return "commerce-pay-" + orderId;
+    }
+
+    /** Stable per order: cancel-refund and return-refund share it, so an order is refunded at most once. */
+    public static String refundIdempotencyKey(Long orderId) {
+        return "commerce-refund-" + orderId;
     }
 
     /**
@@ -243,6 +254,13 @@ public class PaymentSettlementService {
 
                 // Mark the payment outbox operation as complete.
                 outbox.markDone();
+
+                // Durable domain-event outbox row (same TX as confirmation).
+                eventPublisher.publish(
+                        CommerceEvents.of(order, CommerceEventType.ORDER_PAID)
+                );
+                auditService.record("ORDER_PAID", AuditService.ORDER, orderId,
+                        "status=CONFIRMED walletTx=" + payment.walletTransactionId());
             }
 
             case DECLINED -> {
@@ -258,6 +276,8 @@ public class PaymentSettlementService {
                                 ? "DECLINED"
                                 : payment.failureCode()
                 );
+                auditService.record("ORDER_PAYMENT_DECLINED", AuditService.ORDER, orderId,
+                        "status=PAYMENT_FAILED code=" + payment.failureCode());
             }
 
             case UNCERTAIN -> {
@@ -276,6 +296,8 @@ public class PaymentSettlementService {
                                 ? "UNCERTAIN"
                                 : payment.failureCode()
                 );
+                auditService.record("ORDER_PAYMENT_UNCERTAIN", AuditService.ORDER, orderId,
+                        "status=ACTION_REQUIRED code=" + payment.failureCode());
             }
         }
 

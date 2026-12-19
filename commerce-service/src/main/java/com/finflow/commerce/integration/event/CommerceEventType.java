@@ -1,14 +1,34 @@
 package com.finflow.commerce.integration.event;
 
 /**
- * Defines the business event types that Commerce Service can publish.
- * Using an enum restricts the event type to a known set of values.
- * These names are also important to consumers because they identify which business operation occurred.
+ * Internal commerce event kinds and the blueprint wire {@code eventType} each one is published as on
+ * {@code commerce.events}. Several internal kinds intentionally share a wire type and are told apart by
+ * the payload {@code reason} (an expired reservation is a cancellation; a completed return is a refund).
+ * {@code commerce.order.fulfilled} is additive: blueprint consumers ignore unknown event types.
  */
 public enum CommerceEventType {
-    ORDER_PAID, // The customer's payment succeeded and the order was paid.
-    ORDER_CANCELLED, // An existing order was cancelled.
-    ORDER_EXPIRED, // A pending order expired because its reservation was not completed.
-    ORDER_FULFILLED, // The order was marked as fulfilled.
-    RETURN_COMPLETED // The return process for an order was completed.
+    ORDER_PLACED("commerce.order.placed", null),
+    ORDER_PAID("commerce.order.paid", null),
+    ORDER_CANCELLED("commerce.order.cancelled", "CUSTOMER_CANCELLED"),
+    ORDER_EXPIRED("commerce.order.cancelled", "RESERVATION_EXPIRED"),
+    ORDER_REFUNDED("commerce.order.refunded", "ORDER_CANCELLED"),
+    RETURN_APPROVED("commerce.return.approved", null),
+    RETURN_COMPLETED("commerce.order.refunded", "RETURN_COMPLETED"),
+    ORDER_FULFILLED("commerce.order.fulfilled", null);
+
+    private final String wireType;
+    private final String defaultReason;
+
+    CommerceEventType(String wireType, String defaultReason) {
+        this.wireType = wireType;
+        this.defaultReason = defaultReason;
+    }
+
+    public String wireType() {
+        return wireType;
+    }
+
+    public String defaultReason() {
+        return defaultReason;
+    }
 }

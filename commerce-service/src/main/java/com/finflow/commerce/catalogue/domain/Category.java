@@ -7,7 +7,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import lombok.Getter;
 
 /**
  * CATEGORY - Catalogue domain entity and JPA persistence model.
@@ -20,10 +19,8 @@ import lombok.Getter;
  * - Unique constraint: database-level protection against duplicate slugs within the same organisation, even if two requests race concurrently.
  * - Encapsulation: the constructor is the intended creation path; JPA uses the protected no-argument constructor when loading existing rows.
  */
-// Lombok generates getters without exposing public setters.
 // @Entity registers this type with JPA;
 // @Table maps it to the categories table.
-@Getter
 @Entity
 @Table(name = "categories",
         // The pair (organisation_id, slug), rather than slug alone, is unique. This allows different merchants to use e.g. "electronics".
@@ -62,5 +59,21 @@ public class Category {
         this.organisationId = organisationId;
         this.name = name.trim();
         this.slug = slug.trim().toLowerCase();
+    }
+
+    public Long getCategoryId() {
+        return categoryId;
+    }
+
+    public Long getOrganisationId() {
+        return organisationId;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getSlug() {
+        return slug;
     }
 }

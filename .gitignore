@@ -32,3 +32,9 @@ commerce-service/.migration-backups/
 *.pk8
 *.pk8.lock
 identity-service/application-local.properties
+notification-service/application-local.properties
+
+# Local secrets
+.env
+.env.*
+!.env.example

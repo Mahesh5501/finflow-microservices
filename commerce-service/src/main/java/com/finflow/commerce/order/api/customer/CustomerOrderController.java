@@ -1,6 +1,7 @@
 package com.finflow.commerce.order.api.customer;
 
 import com.finflow.commerce.order.dto.CreateOrderRequest;
+import com.finflow.commerce.common.CursorPage;
 import com.finflow.commerce.order.dto.OrderResponse;
 import com.finflow.commerce.order.application.CommerceService;
 import com.finflow.commerce.security.AuthenticatedUser;
@@ -15,10 +16,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * Feature API layer for customer order creation, history, payment retry and cancellation. Called by Spring MVC after the
@@ -73,8 +74,12 @@ public class CustomerOrderController {
      * The application service maps items inside its read-only transaction.
      */
     @GetMapping
-    public List<OrderResponse> list(@AuthenticationPrincipal AuthenticatedUser user) {
-        return commerceService.listCustomerOrders(user.userId());
+    public CursorPage<OrderResponse> list(
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor,
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        return commerceService.listCustomerOrdersPage(user.userId(), limit, cursor);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.finflow.commerce.order.api.merchant;
 
+import com.finflow.commerce.common.CursorPage;
 import com.finflow.commerce.order.dto.OrderResponse;
 import com.finflow.commerce.order.application.CommerceService;
 import com.finflow.commerce.security.AuthenticatedUser;
@@ -11,7 +12,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * Organisation order operations (fulfilment, org-wide list).
@@ -46,11 +46,14 @@ public class MerchantOrderController {
      * Membership is checked before querying seller orders; a query parameter cannot grant it.
      */
     @GetMapping
-    public List<OrderResponse> list(
+    public CursorPage<OrderResponse> list(
             @RequestParam(defaultValue = "false") boolean mineOnly,
+            @RequestParam(required = false) Long sellerId,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor,
             @AuthenticationPrincipal AuthenticatedUser user
     ) {
-        return commerceService.listSellerOrders(user.userId(), user.orgIds(), mineOnly);
+        return commerceService.listSellerOrdersPage(user.userId(), user.orgIds(), sellerId, mineOnly, limit, cursor);
     }
 
     /**

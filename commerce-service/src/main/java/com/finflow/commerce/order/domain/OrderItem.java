@@ -9,9 +9,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import lombok.AccessLevel;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 
@@ -27,8 +24,6 @@ import java.math.BigDecimal;
  */
 @Entity
 @Table(name = "order_items")
-@Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OrderItem {
 
     @Id
@@ -38,7 +33,6 @@ public class OrderItem {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "order_id", nullable = false)
-    @Getter(AccessLevel.NONE)
     private CommerceOrder order;
 
     @Column(name = "product_id", nullable = false)
@@ -52,6 +46,9 @@ public class OrderItem {
 
     @Column(nullable = false)
     private int quantity;
+
+    protected OrderItem() {
+    }
 
     public OrderItem(
             Long productId,
@@ -104,5 +101,25 @@ public class OrderItem {
 
     public BigDecimal lineTotal() {
         return unitPriceSnapshot.multiply(BigDecimal.valueOf(quantity));
+    }
+
+    public Long getOrderItemId() {
+        return orderItemId;
+    }
+
+    public Long getProductId() {
+        return productId;
+    }
+
+    public String getProductNameSnapshot() {
+        return productNameSnapshot;
+    }
+
+    public BigDecimal getUnitPriceSnapshot() {
+        return unitPriceSnapshot;
+    }
+
+    public int getQuantity() {
+        return quantity;
     }
 }

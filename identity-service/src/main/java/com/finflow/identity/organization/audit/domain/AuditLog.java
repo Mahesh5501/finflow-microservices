@@ -9,12 +9,19 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
-/** Append-only audit trail for compliance (who did what). */
+/**
+ * Append-only audit trail (actor, action, resource, result, correlationId, timestamp).
+ * {@code details} must never contain PII values (emails, names, document numbers, tokens).
+ */
 @Getter
 @Entity
 @Table(name = "audit_log")
 public class AuditLog {
+
+    public static final String RESULT_SUCCESS = "SUCCESS";
+    public static final String RESULT_FAILURE = "FAILURE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -36,8 +43,14 @@ public class AuditLog {
     @Column(name = "resource_id", length = 64)
     private String resourceId;
 
+    @Column(name = "result", nullable = false, length = 20)
+    private String result;
+
     @Column(name = "details", length = 512)
     private String details;
+
+    @Column(name = "correlation_id", length = 64)
+    private String correlationId;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -46,12 +59,20 @@ public class AuditLog {
     }
 
     public AuditLog(Long actorUserId, Long orgId, String action, String resourceType, String resourceId, String details) {
+        this(actorUserId, orgId, action, resourceType, resourceId, RESULT_SUCCESS, details, null);
+    }
+
+    public AuditLog(Long actorUserId, Long orgId, String action, String resourceType, String resourceId,
+                    String result, String details, String correlationId) {
         this.actorUserId = actorUserId;
         this.orgId = orgId;
         this.action = action;
         this.resourceType = resourceType;
         this.resourceId = resourceId;
-        this.details = details;
-        this.createdAt = Instant.now();
+        this.result = result;
+        this.details = details == null ? null : details.substring(0, Math.min(details.length(), 512));
+        this.correlationId = correlationId;
+        // Millisecond precision keeps cursor pagination exact.
+        this.createdAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 }

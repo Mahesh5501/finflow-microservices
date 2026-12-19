@@ -1,10 +1,10 @@
 package com.finflow.wallet.wallet.domain;
 
 /**
- * Wallet lifecycle: ACTIVE (normal), BLOCKED (no money moves), CLOSED (done).
+ * Wallet lifecycle: ACTIVE (normal), FROZEN (debits blocked, credits allowed), CLOSED (terminal).
  */
 public enum WalletStatus {
     ACTIVE,
-    BLOCKED,
+    FROZEN,
     CLOSED
 }

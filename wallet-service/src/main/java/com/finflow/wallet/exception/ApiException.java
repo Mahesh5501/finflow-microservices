@@ -3,9 +3,8 @@ package com.finflow.wallet.exception;
 import org.springframework.http.HttpStatus;
 
 /**
- * One domain exception for all wallet business failures.
- * Interview: map {@code code} + HTTP status in a single {@code @RestControllerAdvice}
- * instead of one exception class per error type.
+ * One domain exception for all wallet business failures; {@link GlobalExceptionHandler}
+ * renders it as RFC 7807 problem+json with a stable {@code code}.
  */
 public class ApiException extends RuntimeException {
 
@@ -44,5 +43,9 @@ public class ApiException extends RuntimeException {
 
     public static ApiException badRequest(String message) {
         return new ApiException(HttpStatus.BAD_REQUEST, "BAD_REQUEST", message);
+    }
+
+    public static ApiException badRequest(String code, String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

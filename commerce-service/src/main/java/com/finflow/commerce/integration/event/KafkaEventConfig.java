@@ -1,4 +1,3 @@
-
 package com.finflow.commerce.integration.event;
 
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -14,49 +13,51 @@ import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Kafka producer configuration for Commerce domain events.
- * This configuration is loaded only when Kafka publishing is explicitly enabled.
+ * Kafka producer for the outbox relay (Boot's Kafka auto-configuration is excluded so the service also
+ * starts without a broker when {@code commerce.events.kafka-enabled=false}).
+ * acks=all + idempotent producer per blueprint; values are pre-serialized envelope JSON strings.
+ * commerce has no Kafka consumers, so no listener container / DLT error handler is configured.
  */
 @Configuration
-@ConditionalOnProperty(
-        name = "commerce.events.kafka-enabled",
-        havingValue = "true"
-)
+@ConditionalOnProperty(name = "commerce.events.kafka-enabled", havingValue = "true")
 public class KafkaEventConfig {
 
-    // Creates KafkaAdmin. KafkaAdmin connects to the Kafka cluster and manages Kafka administrative operations, such as topic creation.
     @Bean
-    KafkaAdmin kafkaAdmin(@Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) { // Address of the Kafka cluster.
-        return new KafkaAdmin(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers)); // KafkaAdmin requires the Kafka bootstrap-server address.
+    KafkaAdmin kafkaAdmin(@Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) {
+        KafkaAdmin admin = new KafkaAdmin(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers));
+        admin.setFatalIfBrokerNotAvailable(false);
+        return admin;
     }
 
     @Bean
-    ProducerFactory<String, CommerceDomainEvent> commerceEventProducerFactory(@Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) { // Address of the Kafka cluster.
-        Map<String, Object> props = new HashMap<>(); // Kafka producer properties.
-        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers); // Address of the Kafka cluster.
-        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class); // Serialize message keys as strings.
-        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class); // Serialize CommerceDomainEvent values as JSON.
-        props.put(JsonSerializer.ADD_TYPE_INFO_HEADERS, false); // Do not add Spring type-information headers to JSON messages.
-        return new DefaultKafkaProducerFactory<>(props); // Create the Kafka producer factory with these properties.
-    }
-    // Creates the KafkaTemplate used by KafkaCommerceEventPublisher. The template uses the producer factory defined above.
-    @Bean
-    KafkaTemplate<String, CommerceDomainEvent>
-    commerceEventKafkaTemplate(
-            ProducerFactory<String, CommerceDomainEvent> commerceEventProducerFactory // Producer factory for Commerce domain events.
+    ProducerFactory<String, String> commerceEventProducerFactory(
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers
     ) {
-        return new KafkaTemplate<>(commerceEventProducerFactory); // Create the Kafka template with the producer factory.
+        Map<String, Object> props = new HashMap<>();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.ACKS_CONFIG, "all");
+        props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        props.put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5);
+        props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 30_000);
+        props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 10_000);
+        props.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 10_000);
+        return new DefaultKafkaProducerFactory<>(props);
     }
 
-    // Declares the Commerce events topic. KafkaAdmin can create this topic when it connects to the Kafka cluster and topic creation is permitted.
     @Bean
-    NewTopic commerceEventsTopic(@Value("${commerce.events.topic:commerce.events}") String topic) { // Configurable topic name.
-        return TopicBuilder.name(topic).partitions(3).replicas(1).build(); // Topic configuration: Configurable topic name, three partitions, one replica.
+    KafkaTemplate<String, String> commerceEventKafkaTemplate(ProducerFactory<String, String> commerceEventProducerFactory) {
+        return new KafkaTemplate<>(commerceEventProducerFactory);
+    }
+
+    @Bean
+    NewTopic commerceEventsTopic(@Value("${commerce.events.topic:commerce.events}") String topic) {
+        return TopicBuilder.name(topic).partitions(3).replicas(1).build();
     }
 }

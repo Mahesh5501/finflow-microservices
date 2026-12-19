@@ -1,16 +1,15 @@
 package com.finflow.identity.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.finflow.identity.security.JwtAuthFilter;
+import com.finflow.identity.exception.ProblemDetails;
 import com.finflow.identity.security.ratelimit.RateLimitFilter;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
-import org.springframework.security.config.Customizer;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -19,11 +18,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-import java.io.IOException;
-import java.util.Map;
-
+/**
+ * Stateless JWT security. Fine-grained rules use {@code @PreAuthorize("hasAuthority('perm')")}
+ * on controllers; ownership is enforced in services. CORS is handled by the gateway.
+ */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
@@ -39,13 +40,14 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.csrf(csrf -> csrf.disable())
-                .cors(Customizer.withDefaults())
+                .cors(cors -> cors.disable())
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/.well-known/jwks.json").permitAll()
+                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/verify-email",
@@ -55,16 +57,18 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasAnyAuthority("admin:all", "audit:read")
                         .anyRequest().authenticated()
                 )
                 // Filter-chain failures happen before controller advice can format a response.
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> {
                             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-                            writeSecurityError(response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED", "Valid Bearer access token required");
+                            ProblemDetails.write(response, objectMapper, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                                    "Valid Bearer access token required");
                         })
                         .accessDeniedHandler((request, response, exception) ->
-                                writeSecurityError(response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "Access denied"))
+                                ProblemDetails.write(response, objectMapper, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied"))
                 )
                 .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
@@ -94,12 +98,6 @@ public class SecurityConfig {
         registration.setEnabled(false);
 
         return registration;
-    }
-
-    private void writeSecurityError(HttpServletResponse response, int status, String code, String message) throws IOException {
-        response.setStatus(status);
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        objectMapper.writeValue(response.getOutputStream(), Map.of("code", code, "message", message));
     }
 
     @Bean

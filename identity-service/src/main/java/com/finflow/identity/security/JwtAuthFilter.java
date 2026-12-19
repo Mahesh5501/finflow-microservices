@@ -1,6 +1,5 @@
 package com.finflow.identity.security;
 
-import com.finflow.identity.security.JwtService;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -8,14 +7,20 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Bearer JWT -> {@link AuthenticatedUser}. Authorities = permission labels (for {@code hasAuthority("kyc:review")})
+ * plus {@code ROLE_<role>} for each platform role.
+ */
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
@@ -54,11 +59,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 }
 
                 List<String> permissions = jwtService.permissions(claims);
-                AuthenticatedUser caller = new AuthenticatedUser(userId, email, permissions);
-                var authentication = new UsernamePasswordAuthenticationToken(
-                        caller,
-                        null,
-                        AuthorityUtils.createAuthorityList(permissions.toArray(String[]::new)));
+                List<String> roles = jwtService.roles(claims);
+                AuthenticatedUser caller = new AuthenticatedUser(userId, email, roles, permissions,
+                        jwtService.orgIds(claims), claims.get("customerStatus", String.class));
+
+                List<GrantedAuthority> authorities = new ArrayList<>();
+                permissions.forEach(permission -> authorities.add(new SimpleGrantedAuthority(permission)));
+                roles.forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
+                var authentication = new UsernamePasswordAuthenticationToken(caller, null, authorities);
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
 

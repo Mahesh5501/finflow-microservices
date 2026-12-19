@@ -8,7 +8,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import lombok.Getter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
@@ -31,7 +32,6 @@ import java.time.Instant;
  * no drain worker is wired, and attempts counts applied results rather than proving
  * every HTTP call. The record deliberately stores no bearer token.
  */
-@Getter
 @Entity
 @Table(name = "payment_outbox")
 public class PaymentOutbox {
@@ -50,6 +50,7 @@ public class PaymentOutbox {
     // EnumType.STRING stores values such as PENDING and DONE,
     // rather than fragile numeric enum positions.
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 20)
     private OutboxStatus status;
 
@@ -142,5 +143,37 @@ public class PaymentOutbox {
         return error.length() <= 500
                 ? error
                 : error.substring(0, 500);
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getOrderId() {
+        return orderId;
+    }
+
+    public OutboxStatus getStatus() {
+        return status;
+    }
+
+    public int getAttempts() {
+        return attempts;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public String getSandboxHint() {
+        return sandboxHint;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 }

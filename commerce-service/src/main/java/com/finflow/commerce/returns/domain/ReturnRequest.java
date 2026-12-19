@@ -8,6 +8,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
@@ -27,7 +30,7 @@ import java.time.Instant;
  * ReturnService maps invalid transitions to conflicts.
  * @Entity/@Table retain return_requests and @Id/IDENTITY select the generated key.
  * Without these mappings ORM discovery/identity fails; a separate persistence model would add duplication without a second storage need. 
- * No optimistic version or single-return-per-order constraint exists in this model.
+ * @Version guards concurrent approve/reject/complete; there is no single-return-per-order constraint.
  */
 @Entity
 @Table(name = "return_requests")
@@ -52,12 +55,16 @@ public class ReturnRequest {
 
     // Current lifecycle status of the return request. EnumType.STRING stores values such as: REQUESTED, APPROVED, REJECTED, COMPLETED. STRING is safer than ORDINAL because changing enum order does not silently change the meaning of stored values.
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 30)
     private ReturnStatus status;
 
     // Time when the return request was created. Instant represents a point in time using UTC.
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Version
+    private Long version;
 
     // Protected no-argument constructor required by JPA. JPA uses it when loading an entity from the database. Protected prevents ordinary application code from directly creating an empty ReturnRequest.
     protected ReturnRequest() {
@@ -119,5 +126,9 @@ public class ReturnRequest {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 }

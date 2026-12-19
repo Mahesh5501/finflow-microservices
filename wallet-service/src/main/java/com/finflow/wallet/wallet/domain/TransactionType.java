@@ -1,15 +1,33 @@
 package com.finflow.wallet.wallet.domain;
 
+import com.finflow.wallet.ledger.JournalType;
+
 /**
- * Activity labels on {@code wallet_history} (same vocabulary many fintech UIs use).
- * SENT/RECEIVED always include fromWalletId → toWalletId on the history row.
+ * Customer-facing label for one wallet posting (legacy {@code TransactionResponse.type}).
  */
 public enum TransactionType {
-    /** Manual or system credit (e.g. commerce refund). Prefer {@link #TOP_UP} for customer add-money. */
     DEPOSIT,
     WITHDRAW,
-    /** Customer add-money after an external payment provider confirms (card/UPI stub or real PG). */
     TOP_UP,
     SENT,
-    RECEIVED
+    RECEIVED,
+    PAYMENT,
+    REFUND,
+    BANK_LOAD,
+    BANK_UNLOAD,
+    BANK_UNLOAD_REVERSAL;
+
+    public static TransactionType from(JournalType journalType, Direction direction) {
+        return switch (journalType) {
+            case TOP_UP -> TOP_UP;
+            case P2P_TRANSFER -> direction == Direction.DEBIT ? SENT : RECEIVED;
+            case PAYMENT_CAPTURE -> PAYMENT;
+            case PAYMENT_REFUND -> REFUND;
+            case LEGACY_WITHDRAWAL -> WITHDRAW;
+            case LEGACY_DEPOSIT -> DEPOSIT;
+            case BANK_LOAD -> BANK_LOAD;
+            case BANK_UNLOAD_HOLD, BANK_UNLOAD_SETTLE -> BANK_UNLOAD;
+            case BANK_UNLOAD_COMPENSATION -> BANK_UNLOAD_REVERSAL;
+        };
+    }
 }

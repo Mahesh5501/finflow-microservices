@@ -12,9 +12,13 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -33,8 +37,9 @@ import java.util.UUID;
  * may change the schema contract. @Embedded keeps address columns on the order rather
  * than in another table. @OneToMany cascade/orphan removal owns item persistence;
  * without cascade the caller must save every child explicitly. Lazy items must be
- * mapped in a transaction, not serialized by Jackson. This entity currently has no
- * @Version; product versioning does not protect concurrent order status updates.
+ * mapped in a transaction, not serialized by Jackson. @Version turns concurrent status
+ * updates (e.g. settlement racing cancellation) into an optimistic-lock conflict.
+ * createdAt is truncated to milliseconds so the (createdAt, orderId) list cursor is exact.
  */
 @Entity
 @Table(name = "orders")
@@ -55,13 +60,14 @@ public class CommerceOrder {
     private String orderNumber;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(nullable = false, length = 30)
     private OrderStatus status;
 
     @Column(name = "total_amount", nullable = false, precision = 19, scale = 4)
     private BigDecimal totalAmount;
 
-    @Column(name = "currency_code", nullable = false, length = 3)
+    @Column(name = "currency_code", nullable = false, length = 3, columnDefinition = "CHAR(3)")
     private String currencyCode;
 
     @Column(name = "discount_amount", nullable = false, precision = 19, scale = 4)
@@ -81,6 +87,9 @@ public class CommerceOrder {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Version
+    private Long version;
 
     @OneToMany(
             mappedBy = "order",
@@ -119,7 +128,7 @@ public class CommerceOrder {
         this.totalAmount = BigDecimal.ZERO;
         this.discountAmount = BigDecimal.ZERO;
         this.currencyCode = currencyCode.trim().toUpperCase(Locale.ROOT);
-        this.createdAt = Instant.now();
+        this.createdAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
     /**
@@ -267,6 +276,10 @@ public class CommerceOrder {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     /**

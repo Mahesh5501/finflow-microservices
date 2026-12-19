@@ -1,481 +1,443 @@
 package com.finflow.wallet.wallet.application;
 
+import com.finflow.wallet.audit.AuditService;
+import com.finflow.wallet.common.Cursor;
+import com.finflow.wallet.common.CursorPage;
+import com.finflow.wallet.common.Money;
+import com.finflow.wallet.exception.ApiException;
+import com.finflow.wallet.ledger.JournalDraft;
+import com.finflow.wallet.ledger.JournalType;
+import com.finflow.wallet.ledger.LedgerService;
+import com.finflow.wallet.ledger.PostedJournal;
+import com.finflow.wallet.ledger.Posting;
+import com.finflow.wallet.ledger.PostingRepository;
+import com.finflow.wallet.limits.LimitPolicy;
+import com.finflow.wallet.outbox.EventTypes;
+import com.finflow.wallet.outbox.OutboxWriter;
+import com.finflow.wallet.payment.TopUpPaymentProvider;
+import com.finflow.wallet.payment.TopUpPaymentResult;
+import com.finflow.wallet.security.AuthenticatedUser;
+import com.finflow.wallet.security.WalletProperties;
+import com.finflow.wallet.wallet.domain.SystemAccount;
+import com.finflow.wallet.wallet.domain.TransactionType;
+import com.finflow.wallet.wallet.domain.Wallet;
+import com.finflow.wallet.wallet.dto.HistoryItem;
+import com.finflow.wallet.wallet.dto.LimitsResponse;
 import com.finflow.wallet.wallet.dto.TopUpRequest;
 import com.finflow.wallet.wallet.dto.TopUpResponse;
 import com.finflow.wallet.wallet.dto.TransactionResponse;
+import com.finflow.wallet.wallet.dto.TransferRequest;
 import com.finflow.wallet.wallet.dto.TransferResponse;
 import com.finflow.wallet.wallet.dto.WalletResponse;
-import com.finflow.wallet.payment.TopUpPaymentProvider;
-import com.finflow.wallet.wallet.domain.TransactionType;
-import com.finflow.wallet.wallet.domain.Wallet;
-import com.finflow.wallet.wallet.domain.WalletHistory;
-import com.finflow.wallet.wallet.domain.WalletTransfer;
-import com.finflow.wallet.exception.ApiException;
-import com.finflow.wallet.wallet.persistence.WalletHistoryRepository;
 import com.finflow.wallet.wallet.persistence.WalletRepository;
-import com.finflow.wallet.wallet.persistence.WalletTransferRepository;
-import com.finflow.wallet.security.WalletProperties;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Application service — all wallet use cases and transaction boundaries.
- *
- * <h2>Tables</h2>
- * {@code wallet} (balance) · {@code wallet_history} (statement + deposit/withdraw idempotency) ·
- * {@code wallet_transfer} (P2P from→to + transfer idempotency).
- *
- * <h2>Interview topics covered here</h2>
- * <ul>
- *   <li><b>Idempotency</b> — lookup by key first; unique constraint closes races</li>
- *   <li><b>Atomic transfer</b> — debit + credit + history in one {@code @Transactional}</li>
- *   <li><b>Optimistic locking</b> — {@code Wallet.version} → 409 on concurrent writers</li>
- *   <li><b>Race on create/idempotent write</b> — catch {@link DataIntegrityViolationException}</li>
- * </ul>
- *
- * <h2>Heavy traffic honesty</h2>
- * Correct under moderate load. Hot wallets may see many 409s (client should retry with same key).
- * Scale-up later: pagination, replicas, Redis cache with {@code wallet:} key prefix
- * (shared Docker Redis — no Redis microservice; extract finflow-common only if we duplicate
- * identity's Redis+fallback helper), queue for hot accounts.
+ * Wallet use cases. Every balance change goes through {@link LedgerService} as a balanced journal, and every
+ * externally visible change appends an outbox event + audit row in the same transaction.
  */
 @Service
 public class WalletService {
 
-    /** Balance + status store. */
+    private static final Set<String> SUPPORTED_CURRENCIES = Set.of("INR", "USD", "EUR", "GBP");
+    private static final int LEGACY_TRANSACTIONS_LIMIT = 100;
+
     private final WalletRepository walletRepository;
-
-    /** P2P transfer store (from → to). */
-    private final WalletTransferRepository walletTransferRepository;
-
-    /** Statement / activity store. */
-    private final WalletHistoryRepository walletHistoryRepository;
-
-    /** Card/UPI capture before crediting the wallet (stub or real PG adapter). */
+    private final PostingRepository postingRepository;
+    private final LedgerService ledger;
+    private final LimitPolicy limitPolicy;
     private final TopUpPaymentProvider topUpPaymentProvider;
-
+    private final OutboxWriter outbox;
+    private final AuditService audit;
+    private final WalletAccess access;
     private final String defaultCurrency;
 
     public WalletService(
             WalletRepository walletRepository,
-            WalletTransferRepository walletTransferRepository,
-            WalletHistoryRepository walletHistoryRepository,
+            PostingRepository postingRepository,
+            LedgerService ledger,
+            LimitPolicy limitPolicy,
             TopUpPaymentProvider topUpPaymentProvider,
+            OutboxWriter outbox,
+            AuditService audit,
+            WalletAccess access,
             WalletProperties walletProperties
     ) {
         this.walletRepository = walletRepository;
-        this.walletTransferRepository = walletTransferRepository;
-        this.walletHistoryRepository = walletHistoryRepository;
+        this.postingRepository = postingRepository;
+        this.ledger = ledger;
+        this.limitPolicy = limitPolicy;
         this.topUpPaymentProvider = topUpPaymentProvider;
-        this.defaultCurrency = walletProperties.getDefaultCurrency().trim().toUpperCase();
+        this.outbox = outbox;
+        this.audit = audit;
+        this.access = access;
+        this.defaultCurrency = walletProperties.getDefaultCurrency().trim().toUpperCase(Locale.ROOT);
     }
 
-    /** Default fiat for auto-provisioned shopper wallets (must match commerce order currency). */
     public String defaultCurrency() {
         return defaultCurrency;
     }
 
-    /**
-     * Returns the user's wallet, creating it at zero balance when absent.
-     * Used by {@code /customer/wallet} so shoppers need not know internal wallet ids.
-     */
-    @Transactional(readOnly = true)
-    public boolean hasWallet(Long userId) {
-        return walletRepository.existsByUserId(userId);
-    }
+    // ------------------------------------------------------------------ create / read
 
+    /** Creates a zero-balance wallet; one per customer per currency (409 on duplicate). */
     @Transactional
-    public WalletResponse ensureWallet(Long userId, String currency) {
-        return walletRepository.findByUserId(userId)
-                .map(WalletService::toWalletResponse)
-                .orElseGet(() -> createWallet(userId, currency));
-    }
-
-    /**
-     * Creates a zero-balance wallet.
-     * Pre-check + unique {@code user_id} handle double-submit races → 409.
-     */
-    @Transactional
-    public WalletResponse createWallet(Long userId, String currency) {
-        if (userId == null || userId <= 0) {
-            throw new IllegalArgumentException("User ID must be positive");
+    public WalletResponse createWallet(AuthenticatedUser caller, String currency) {
+        String ccy = normalizeCurrency(currency);
+        if (walletRepository.existsByUserIdAndCurrency(caller.userId(), ccy)) {
+            throw ApiException.conflict("WALLET_ALREADY_EXISTS", "Wallet already exists for this user and currency " + ccy);
         }
-        if (currency == null || currency.isBlank()) {
-            throw new IllegalArgumentException("Currency is required");
-        }
-
-        if (walletRepository.existsByUserId(userId)) {
-            throw ApiException.conflict("WALLET_ALREADY_EXISTS", "Wallet already exists for this user");
-        }
-
+        Wallet wallet;
         try {
-            Wallet wallet = new Wallet(userId, currency.trim().toUpperCase());
-            return toWalletResponse(walletRepository.save(wallet));
+            wallet = walletRepository.saveAndFlush(Wallet.customer(caller.userId(), ccy, caller.customerStatus()));
         } catch (DataIntegrityViolationException ex) {
-            // Two creates raced past existsByUserId; DB unique wins.
-            throw ApiException.conflict("WALLET_ALREADY_EXISTS", "Wallet already exists for this user");
+            throw ApiException.conflict("WALLET_ALREADY_EXISTS", "Wallet already exists for this user and currency " + ccy);
         }
+        outbox.walletEvent(EventTypes.WALLET_CREATED, wallet.getId(), wallet.getUserId(), payload(
+                "walletId", wallet.getId(),
+                "userId", wallet.getUserId(),
+                "currency", wallet.getCurrency()
+        ));
+        audit.record(caller.actor(), "WALLET_CREATE", "WALLET", String.valueOf(wallet.getId()), AuditService.SUCCESS,
+                "currency=" + ccy);
+        return WalletResponse.from(wallet);
     }
 
-    /** Point read of balance (O(1) — materialised column, not SUM of history). */
     @Transactional(readOnly = true)
-    public WalletResponse getWalletById(Long walletId, Long callerUserId) {
-        return toWalletResponse(requireOwnedWallet(walletId, callerUserId));
+    public boolean hasWallet(Long userId, String currency) {
+        return walletRepository.existsByUserIdAndCurrency(userId, normalizeCurrency(currency));
     }
 
-    /** Lookup by user when client does not have walletId yet (self only). */
+    /** Get-or-create used by the legacy {@code /customer/wallet} endpoints. */
+    @Transactional
+    public WalletResponse ensureWallet(AuthenticatedUser caller, String currency) {
+        String ccy = normalizeCurrency(currency);
+        return walletRepository.findByUserIdAndCurrency(caller.userId(), ccy)
+                .map(WalletResponse::from)
+                .orElseGet(() -> createWallet(caller, ccy));
+    }
+
     @Transactional(readOnly = true)
-    public WalletResponse getWalletByUserId(Long userId, Long callerUserId) {
+    public WalletResponse getWallet(Long walletId, AuthenticatedUser caller) {
+        return WalletResponse.from(access.readable(walletId, caller));
+    }
+
+    /**
+     * Commerce contract {@code GET /users/{userId}/wallet}: the wallet in {@code currency}
+     * (default currency when omitted, falling back to the user's oldest wallet).
+     */
+    @Transactional(readOnly = true)
+    public WalletResponse getWalletByUser(Long userId, String currency, AuthenticatedUser caller) {
         if (userId == null || userId <= 0) {
             throw new IllegalArgumentException("User ID must be positive");
         }
-        if (!userId.equals(callerUserId)) {
+        if (!userId.equals(caller.userId()) && !access.canManage(caller)) {
             throw ApiException.forbidden("Cannot read another user's wallet");
         }
-        Wallet wallet = walletRepository.findByUserId(userId)
+        if (currency != null && !currency.isBlank()) {
+            return walletRepository.findByUserIdAndCurrency(userId, normalizeCurrency(currency))
+                    .map(WalletResponse::from)
+                    .orElseThrow(() -> ApiException.notFound("WALLET_NOT_FOUND", "Wallet not found for user in " + currency));
+        }
+        return walletRepository.findByUserIdAndCurrency(userId, defaultCurrency)
+                .or(() -> walletRepository.findByUserIdOrderByIdAsc(userId).stream().findFirst())
+                .map(WalletResponse::from)
                 .orElseThrow(() -> ApiException.notFound("WALLET_NOT_FOUND", "Wallet not found for user: " + userId));
-        return toWalletResponse(wallet);
     }
 
-    /** Read a past P2P transfer — caller must own from or to wallet. */
+    /** Own wallets; {@code wallet:manage} may pass another {@code userId}. */
     @Transactional(readOnly = true)
-    public TransferResponse getTransfer(Long transferId, Long callerUserId) {
-        if (transferId == null || transferId <= 0) {
-            throw new IllegalArgumentException("Transfer ID must be positive");
+    public List<WalletResponse> listWallets(AuthenticatedUser caller, Long userId) {
+        Long target = userId == null ? caller.userId() : userId;
+        if (!target.equals(caller.userId()) && !access.canManage(caller)) {
+            throw ApiException.forbidden("Cannot list another user's wallets");
         }
-        WalletTransfer transfer = walletTransferRepository.findById(transferId)
-                .orElseThrow(() -> ApiException.notFound("TRANSFER_NOT_FOUND", "Transfer not found: " + transferId));
-        requirePartyToTransfer(transfer, callerUserId);
-        return toTransferResponse(transfer, null);
+        return walletRepository.findByUserIdOrderByIdAsc(target).stream().map(WalletResponse::from).toList();
     }
 
-    /**
-     * Production add-money path: payment provider capture, then wallet credit as {@link TransactionType#TOP_UP}.
-     * Raw {@link #deposit} remains for commerce refunds and operator tooling.
-     */
-    @Transactional
-    public TopUpResponse topUp(
-            Long walletId,
-            Long callerUserId,
-            TopUpRequest request,
-            String idempotencyKey
-    ) {
-        Wallet wallet = requireOwnedWallet(walletId, callerUserId);
-        requireIdempotencyKey(idempotencyKey);
-        String key = idempotencyKey.trim();
-
-        var existing = walletHistoryRepository.findByIdempotencyKey(key);
-        if (existing.isPresent()) {
-            WalletHistory entry = existing.get();
-            if (entry.getType() == TransactionType.TOP_UP) {
-                return toTopUpResponse(entry, true, null);
-            }
-            throw ApiException.conflict(
-                    "IDEMPOTENCY_KEY_CONFLICT",
-                    "Idempotency key already used for a different operation"
-            );
-        }
-
-        var capture = topUpPaymentProvider.capture(
-                callerUserId,
-                request.amount(),
-                wallet.getCurrency(),
-                request.paymentMethod(),
-                request.paymentReference()
-        );
-        if (!capture.approved()) {
-            throw ApiException.unprocessable(
-                    "TOP_UP_DECLINED",
-                    capture.failureCode() == null ? "PAYMENT_DECLINED" : capture.failureCode()
-            );
-        }
-
-        wallet.credit(request.amount());
-        walletRepository.save(wallet);
-
-        WalletHistory history;
-        try {
-            history = walletHistoryRepository.saveAndFlush(new WalletHistory(
-                    wallet.getId(),
-                    TransactionType.TOP_UP,
-                    request.amount(),
-                    wallet.getBalance(),
-                    null,
-                    null,
-                    null,
-                    key
-            ));
-        } catch (DataIntegrityViolationException ex) {
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-            WalletHistory winner = walletHistoryRepository.findByIdempotencyKey(key)
-                    .orElseThrow(() -> ex);
-            return toTopUpResponse(winner, true, capture.providerReference());
-        }
-
-        return toTopUpResponse(history, false, capture.providerReference());
-    }
-
-    /** Internal/legacy credit. Prefer {@link #topUp} for customer add-money. Idempotent via history key. */
-    @Transactional
-    public TransactionResponse deposit(Long walletId, Long callerUserId, BigDecimal amount, String idempotencyKey) {
-        requireOwnedWallet(walletId, callerUserId);
-        return applyDepositOrWithdraw(walletId, amount, idempotencyKey, TransactionType.DEPOSIT);
-    }
-
-    /** Remove money. Idempotent; 422 if insufficient balance. */
-    @Transactional
-    public TransactionResponse withdraw(Long walletId, Long callerUserId, BigDecimal amount, String idempotencyKey) {
-        requireOwnedWallet(walletId, callerUserId);
-        return applyDepositOrWithdraw(walletId, amount, idempotencyKey, TransactionType.WITHDRAW);
-    }
-
-    /**
-     * Move money A → B atomically.
-     * <ol>
-     *   <li>Replay if idempotency key already used</li>
-     *   <li>Debit A, credit B (same currency, both ACTIVE)</li>
-     *   <li>Insert {@code wallet_transfer}</li>
-     *   <li>Insert SENT + RECEIVED history (with from/to wallet ids)</li>
-     * </ol>
-     * On unique-key race: mark TX rollback-only and return the winning transfer.
-     */
-    @Transactional
-    public TransferResponse transfer(
-            Long fromWalletId,
-            Long toWalletId,
-            BigDecimal amount,
-            String idempotencyKey,
-            Long callerUserId
-    ) {
-        requireIdempotencyKey(idempotencyKey);
-        if (fromWalletId.equals(toWalletId)) {
-            throw new IllegalArgumentException("From and to wallet must be different");
-        }
-
-        var existing = walletTransferRepository.findByIdempotencyKey(idempotencyKey.trim());
-        if (existing.isPresent()) {
-            WalletTransfer replay = existing.get();
-            requireOwnedWallet(replay.getFromWalletId(), callerUserId);
-            return toTransferResponse(replay, true);
-        }
-
-        Wallet from = requireOwnedWallet(fromWalletId, callerUserId);
-        Wallet to = requireWallet(toWalletId);
-
-        if (!from.getCurrency().equals(to.getCurrency())) {
-            throw ApiException.unprocessable(
-                    "CURRENCY_MISMATCH",
-                    "Wallets must use the same currency. from="
-                            + from.getCurrency() + ", to=" + to.getCurrency()
-            );
-        }
-
-        from.debit(amount);
-        to.credit(amount);
-        walletRepository.save(from);
-        walletRepository.save(to);
-
-        WalletTransfer transfer;
-        try {
-            transfer = walletTransferRepository.saveAndFlush(new WalletTransfer(
-                    idempotencyKey.trim(),
-                    from.getId(),
-                    to.getId(),
-                    amount,
-                    from.getBalance(),
-                    to.getBalance()
-            ));
-        } catch (DataIntegrityViolationException ex) {
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-            WalletTransfer winner = walletTransferRepository.findByIdempotencyKey(idempotencyKey.trim())
-                    .orElseThrow(() -> ex);
-            return toTransferResponse(winner, true);
-        }
-
-        walletHistoryRepository.save(new WalletHistory(
-                from.getId(), TransactionType.SENT, amount, from.getBalance(),
-                from.getId(), to.getId(), transfer.getId(), null
-        ));
-        walletHistoryRepository.save(new WalletHistory(
-                to.getId(), TransactionType.RECEIVED, amount, to.getBalance(),
-                from.getId(), to.getId(), transfer.getId(), null
-        ));
-
-        return toTransferResponse(transfer, false);
-    }
-
-    /**
-     * ACTIVE → BLOCKED (no money moves). Not exposed on {@link com.finflow.wallet.wallet.api.customer.CustomerWalletController};
-     * reserved for tests and a future admin/support API.
-     */
-    @Transactional
-    public WalletResponse block(Long walletId, Long callerUserId) {
-        Wallet wallet = requireOwnedWallet(walletId, callerUserId);
-        wallet.block();
-        return toWalletResponse(walletRepository.save(wallet));
-    }
-
-    /** BLOCKED → ACTIVE. */
-    @Transactional
-    public WalletResponse unblock(Long walletId, Long callerUserId) {
-        Wallet wallet = requireOwnedWallet(walletId, callerUserId);
-        wallet.unblock();
-        return toWalletResponse(walletRepository.save(wallet));
-    }
-
-    /** Close only if balance is zero. */
-    @Transactional
-    public WalletResponse close(Long walletId, Long callerUserId) {
-        Wallet wallet = requireOwnedWallet(walletId, callerUserId);
-        wallet.close();
-        return toWalletResponse(walletRepository.save(wallet));
-    }
-
-    /**
-     * Full statement for a wallet (newest first).
-     * Interview limit: unbounded list — add pagination under real traffic.
-     */
+    /** Cursor-paginated postings, newest first. */
     @Transactional(readOnly = true)
-    public List<TransactionResponse> getTransactions(Long walletId, Long callerUserId) {
-        requireOwnedWallet(walletId, callerUserId);
-        return walletHistoryRepository.findByWalletIdOrderByCreatedAtDesc(walletId).stream()
-                .map(entry -> toHistoryResponse(entry, null))
+    public CursorPage<HistoryItem> history(Long walletId, AuthenticatedUser caller, Integer limit, String cursorToken) {
+        access.readable(walletId, caller);
+        int size = Cursor.clampLimit(limit);
+        Cursor cursor = Cursor.decode(cursorToken);
+        PageRequest page = PageRequest.of(0, size + 1);
+        List<Posting> rows = cursor == null
+                ? postingRepository.findFirstPage(walletId, page)
+                : postingRepository.findPageAfter(walletId, cursor.createdAt(), cursor.id(), page);
+        boolean hasMore = rows.size() > size;
+        List<Posting> pageRows = hasMore ? rows.subList(0, size) : rows;
+        String next = null;
+        if (hasMore) {
+            Posting last = pageRows.get(pageRows.size() - 1);
+            next = new Cursor(last.getCreatedAt(), last.getId()).encode();
+        }
+        return new CursorPage<>(pageRows.stream().map(WalletService::toHistoryItem).toList(), next, hasMore);
+    }
+
+    /** Legacy flat list (latest 100) kept for the commerce integration path. */
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> legacyTransactions(Long walletId, AuthenticatedUser caller) {
+        access.readable(walletId, caller);
+        return postingRepository.findFirstPage(walletId, PageRequest.of(0, LEGACY_TRANSACTIONS_LIMIT)).stream()
+                .map(p -> new TransactionResponse(
+                        p.getJournal().getId(),
+                        walletId,
+                        TransactionType.from(p.getJournal().getJournalType(), p.getDirection()),
+                        p.getAmount(),
+                        p.getBalanceAfter(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        p.getCreatedAt()))
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public LimitsResponse limits(Long walletId, AuthenticatedUser caller) {
+        Wallet wallet = access.readable(walletId, caller);
+        boolean kyc = wallet.getUserId().equals(caller.userId())
+                ? caller.isKycActive()
+                : LimitPolicy.isKycActive(wallet.getCustomerStatus());
+        LimitPolicy.LimitUsage usage = limitPolicy.usage(wallet, kyc);
+        return new LimitsResponse(
+                walletId,
+                usage.limits().tier(),
+                usage.limits().perTransactionMax(),
+                usage.limits().dailyDebitLimit(),
+                usage.dailyDebitUsed(),
+                usage.dailyDebitRemaining(),
+                usage.limits().maxBalance(),
+                usage.balance()
+        );
+    }
+
+    // ------------------------------------------------------------------ money movement
+
     /**
-     * Shared deposit/withdraw path.
-     * History row carries the idempotency key (unique) so retries are safe.
+     * Top-up via the SIMULATED card/UPI provider: DR TOPUP_CLEARING / CR wallet.
+     * The capture runs while the wallet row is locked; the stub is instant (a real PG would use an async
+     * authorise→webhook flow instead of holding the lock).
      */
-    private TransactionResponse applyDepositOrWithdraw(
-            Long walletId,
-            BigDecimal amount,
-            String idempotencyKey,
-            TransactionType type
-    ) {
-        requireIdempotencyKey(idempotencyKey);
-        String key = idempotencyKey.trim();
+    @Transactional
+    public TopUpResponse topUp(Long walletId, AuthenticatedUser caller, TopUpRequest request) {
+        Wallet wallet = ledger.lock(walletId);
+        access.requireOwner(wallet, caller);
+        wallet.recordCustomerStatus(caller.customerStatus());
+        limitPolicy.checkCredit(wallet, request.amount(), caller.isKycActive());
 
-        var existing = walletHistoryRepository.findByIdempotencyKey(key);
-        if (existing.isPresent()) {
-            return toHistoryResponse(existing.get(), true);
+        TopUpPaymentResult capture = topUpPaymentProvider.capture(
+                caller.userId(), request.amount(), wallet.getCurrency(), request.paymentMethod(), request.paymentReference());
+        if (!capture.approved()) {
+            throw ApiException.unprocessable("TOP_UP_DECLINED",
+                    capture.failureCode() == null ? "PAYMENT_DECLINED" : capture.failureCode());
         }
 
-        Wallet wallet = requireWallet(walletId);
-        if (type == TransactionType.DEPOSIT) {
-            wallet.credit(amount);
-        } else {
-            wallet.debit(amount);
-        }
-        walletRepository.save(wallet);
+        Long clearing = ledger.systemAccountId(SystemAccount.TOPUP_CLEARING, wallet.getCurrency());
+        PostedJournal posted = ledger.post(JournalDraft.transfer(
+                JournalType.TOP_UP, wallet.getCurrency(), clearing, wallet.getId(), request.amount(),
+                capture.providerReference(), "Top-up via " + request.paymentMethod() + " (simulated)", caller.actor()));
 
-        WalletHistory history;
-        try {
-            // flush now so unique violation is visible inside this TX
-            history = walletHistoryRepository.saveAndFlush(new WalletHistory(
-                    wallet.getId(),
-                    type,
-                    amount,
-                    wallet.getBalance(),
-                    null,
-                    null,
-                    null,
-                    key
-            ));
-        } catch (DataIntegrityViolationException ex) {
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-            WalletHistory winner = walletHistoryRepository.findByIdempotencyKey(key)
-                    .orElseThrow(() -> ex);
-            return toHistoryResponse(winner, true);
-        }
-
-        return toHistoryResponse(history, false);
+        BigDecimal balanceAfter = posted.balanceAfter(wallet.getId());
+        outbox.walletEvent(EventTypes.WALLET_TOPPED_UP, wallet.getId(), wallet.getUserId(), payload(
+                "walletId", wallet.getId(),
+                "journalId", posted.journalId(),
+                "amount", Money.of(request.amount()),
+                "currency", wallet.getCurrency(),
+                "balanceAfter", balanceAfter,
+                "paymentMethod", request.paymentMethod().name(),
+                "providerReference", capture.providerReference()
+        ));
+        audit.record(caller.actor(), "WALLET_TOP_UP", "WALLET", String.valueOf(wallet.getId()), AuditService.SUCCESS,
+                "journalId=" + posted.journalId() + " amount=" + Money.of(request.amount()));
+        return new TopUpResponse(posted.journalId(), wallet.getId(), Money.of(request.amount()), balanceAfter,
+                capture.providerReference(), false, posted.createdAt());
     }
 
-    private Wallet requireWallet(Long walletId) {
-        if (walletId == null || walletId <= 0) {
-            throw new IllegalArgumentException("Wallet ID must be positive");
+    /** P2P: DR sender / CR recipient. Locks both rows in ascending id order. */
+    @Transactional
+    public TransferResponse transfer(Long fromWalletId, AuthenticatedUser caller, TransferRequest request) {
+        Wallet fromUnlocked = access.readable(fromWalletId, caller);
+        access.requireOwner(fromUnlocked, caller);
+        Long toWalletId = resolveRecipient(fromUnlocked, request);
+        if (fromWalletId.equals(toWalletId)) {
+            throw ApiException.badRequest("SAME_WALLET", "From and to wallet must be different");
         }
-        return walletRepository.findById(walletId)
-                .orElseThrow(() -> ApiException.notFound("WALLET_NOT_FOUND", "Wallet not found: " + walletId));
+
+        Map<Long, Wallet> locked = ledger.lock(List.of(fromWalletId, toWalletId));
+        Wallet from = locked.get(fromWalletId);
+        Wallet to = locked.get(toWalletId);
+        if (!to.isCustomer()) {
+            throw ApiException.notFound("WALLET_NOT_FOUND", "Recipient wallet not found: " + toWalletId);
+        }
+        if (!from.getCurrency().equals(to.getCurrency())) {
+            throw ApiException.unprocessable("CURRENCY_MISMATCH",
+                    "Wallets must use the same currency. from=" + from.getCurrency() + ", to=" + to.getCurrency());
+        }
+        from.recordCustomerStatus(caller.customerStatus());
+        limitPolicy.checkDebit(from, request.amount(), caller.isKycActive());
+        limitPolicy.checkIncoming(to, request.amount(), LimitPolicy.isKycActive(to.getCustomerStatus()));
+
+        PostedJournal posted = ledger.post(JournalDraft.transfer(
+                JournalType.P2P_TRANSFER, from.getCurrency(), from.getId(), to.getId(), request.amount(),
+                "P2P-" + from.getId() + "-" + to.getId(), request.note(), caller.actor()));
+
+        outbox.walletEvent(EventTypes.WALLET_TRANSFER_COMPLETED, from.getId(), from.getUserId(), payload(
+                "transferId", posted.journalId(),
+                "fromWalletId", from.getId(),
+                "toWalletId", to.getId(),
+                "fromUserId", from.getUserId(),
+                "toUserId", to.getUserId(),
+                "amount", Money.of(request.amount()),
+                "currency", from.getCurrency()
+        ));
+        audit.record(caller.actor(), "WALLET_TRANSFER", "WALLET", String.valueOf(from.getId()), AuditService.SUCCESS,
+                "journalId=" + posted.journalId() + " toWalletId=" + to.getId() + " amount=" + Money.of(request.amount()));
+        return new TransferResponse(posted.journalId(), from.getId(), to.getId(), Money.of(request.amount()),
+                posted.balanceAfter(from.getId()), posted.balanceAfter(to.getId()), false, posted.createdAt());
     }
 
-    /** Authenticated caller must own the wallet (permission ≠ ownership). */
-    private Wallet requireOwnedWallet(Long walletId, Long callerUserId) {
-        Wallet wallet = requireWallet(walletId);
-        if (!wallet.getUserId().equals(callerUserId)) {
+    /** Legacy commerce charge ({@code POST /wallets/{id}/withdrawals}): DR wallet / CR MERCHANT_SETTLEMENT. */
+    @Transactional
+    public TransactionResponse legacyWithdraw(Long walletId, AuthenticatedUser caller, BigDecimal amount, String reference) {
+        Wallet wallet = ledger.lock(walletId);
+        access.requireOwner(wallet, caller);
+        wallet.recordCustomerStatus(caller.customerStatus());
+        limitPolicy.checkDebit(wallet, amount, caller.isKycActive());
+        Long merchant = ledger.systemAccountId(SystemAccount.MERCHANT_SETTLEMENT, wallet.getCurrency());
+        PostedJournal posted = ledger.post(JournalDraft.transfer(
+                JournalType.LEGACY_WITHDRAWAL, wallet.getCurrency(), wallet.getId(), merchant, amount,
+                reference, "Commerce charge (legacy withdrawal API)", caller.actor()));
+        outbox.walletEvent(EventTypes.WALLET_PAYMENT_CAPTURED, wallet.getId(), wallet.getUserId(), payload(
+                "paymentId", null,
+                "orderId", null,
+                "reference", reference,
+                "walletId", wallet.getId(),
+                "journalId", posted.journalId(),
+                "amount", Money.of(amount),
+                "currency", wallet.getCurrency()
+        ));
+        audit.record(caller.actor(), "WALLET_LEGACY_WITHDRAW", "WALLET", String.valueOf(wallet.getId()), AuditService.SUCCESS,
+                "journalId=" + posted.journalId() + " amount=" + Money.of(amount));
+        return legacyResponse(posted, wallet.getId(), TransactionType.WITHDRAW, amount);
+    }
+
+    /**
+     * Legacy commerce refund ({@code POST /wallets/{id}/deposits}): DR MERCHANT_SETTLEMENT / CR wallet.
+     * Not capped per order — new integrations should use the payments/refunds API, which is.
+     */
+    @Transactional
+    public TransactionResponse legacyDeposit(Long walletId, AuthenticatedUser caller, BigDecimal amount, String reference) {
+        Wallet wallet = ledger.lock(walletId);
+        if (!wallet.isCustomer() || (!wallet.getUserId().equals(caller.userId()) && !access.canManage(caller))) {
             throw ApiException.forbidden("Not your wallet");
         }
-        return wallet;
+        Long merchant = ledger.systemAccountId(SystemAccount.MERCHANT_SETTLEMENT, wallet.getCurrency());
+        PostedJournal posted = ledger.post(JournalDraft.transfer(
+                JournalType.LEGACY_DEPOSIT, wallet.getCurrency(), merchant, wallet.getId(), amount,
+                reference, "Commerce refund (legacy deposit API)", caller.actor()));
+        outbox.walletEvent(EventTypes.WALLET_REFUND_COMPLETED, wallet.getId(), wallet.getUserId(), payload(
+                "refundId", null,
+                "paymentId", null,
+                "orderId", null,
+                "reference", reference,
+                "walletId", wallet.getId(),
+                "journalId", posted.journalId(),
+                "amount", Money.of(amount),
+                "currency", wallet.getCurrency()
+        ));
+        audit.record(caller.actor(), "WALLET_LEGACY_DEPOSIT", "WALLET", String.valueOf(wallet.getId()), AuditService.SUCCESS,
+                "journalId=" + posted.journalId() + " amount=" + Money.of(amount));
+        return legacyResponse(posted, wallet.getId(), TransactionType.DEPOSIT, amount);
     }
 
-    private void requirePartyToTransfer(WalletTransfer transfer, Long callerUserId) {
-        Wallet from = requireWallet(transfer.getFromWalletId());
-        Wallet to = requireWallet(transfer.getToWalletId());
-        if (!from.getUserId().equals(callerUserId) && !to.getUserId().equals(callerUserId)) {
-            throw ApiException.forbidden("Not a party to this transfer");
+    // ------------------------------------------------------------------ freeze
+
+    @Transactional
+    public WalletResponse freeze(Long walletId, AuthenticatedUser caller, String reason) {
+        access.requireManage(caller);
+        Wallet wallet = ledger.lock(walletId);
+        if (wallet.freeze(reason)) {
+            outbox.walletEvent(EventTypes.WALLET_FROZEN, wallet.getId(), wallet.getUserId(), payload(
+                    "walletId", wallet.getId(), "userId", wallet.getUserId(), "reason", reason));
+            audit.record(caller.actor(), "WALLET_FREEZE", "WALLET", String.valueOf(walletId), AuditService.SUCCESS, null);
         }
+        return WalletResponse.from(wallet);
     }
 
-    private static void requireIdempotencyKey(String idempotencyKey) {
-        if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new IllegalArgumentException("Idempotency-Key header is required");
+    @Transactional
+    public WalletResponse unfreeze(Long walletId, AuthenticatedUser caller) {
+        access.requireManage(caller);
+        Wallet wallet = ledger.lock(walletId);
+        if (wallet.unfreeze()) {
+            outbox.walletEvent(EventTypes.WALLET_UNFROZEN, wallet.getId(), wallet.getUserId(), payload(
+                    "walletId", wallet.getId(), "userId", wallet.getUserId()));
+            audit.record(caller.actor(), "WALLET_UNFREEZE", "WALLET", String.valueOf(walletId), AuditService.SUCCESS, null);
         }
+        return WalletResponse.from(wallet);
     }
 
-    private static WalletResponse toWalletResponse(Wallet wallet) {
-        return new WalletResponse(
-                wallet.getId(),
-                wallet.getUserId(),
-                wallet.getBalance(),
-                wallet.getCurrency(),
-                wallet.getStatus(),
-                wallet.getCreatedAt()
+    // ------------------------------------------------------------------ helpers
+
+    private Long resolveRecipient(Wallet from, TransferRequest request) {
+        if (request.toWalletId() != null) {
+            return request.toWalletId();
+        }
+        return walletRepository.findByUserIdAndCurrency(request.recipientUserId(), from.getCurrency())
+                .map(Wallet::getId)
+                .orElseThrow(() -> ApiException.notFound("RECIPIENT_WALLET_NOT_FOUND",
+                        "Recipient has no " + from.getCurrency() + " wallet"));
+    }
+
+    private static TransactionResponse legacyResponse(PostedJournal posted, Long walletId, TransactionType type, BigDecimal amount) {
+        return new TransactionResponse(posted.journalId(), walletId, type, Money.of(amount),
+                posted.balanceAfter(walletId), null, null, null, false, posted.createdAt());
+    }
+
+    private static HistoryItem toHistoryItem(Posting p) {
+        return new HistoryItem(
+                p.getId(),
+                p.getJournal().getId(),
+                p.getJournal().getJournalType(),
+                TransactionType.from(p.getJournal().getJournalType(), p.getDirection()),
+                p.getDirection(),
+                p.getAmount(),
+                p.getBalanceAfter(),
+                p.getCurrency(),
+                p.getJournal().getReference(),
+                p.getJournal().getDescription(),
+                p.getCreatedAt()
         );
     }
 
-    private static TransactionResponse toHistoryResponse(WalletHistory entry, Boolean replayed) {
-        return new TransactionResponse(
-                entry.getId(),
-                entry.getWalletId(),
-                entry.getType(),
-                entry.getAmount(),
-                entry.getBalanceAfter(),
-                entry.getFromWalletId(),
-                entry.getToWalletId(),
-                entry.getTransferId(),
-                replayed,
-                entry.getCreatedAt()
-        );
+    static String normalizeCurrency(String currency) {
+        if (currency == null || currency.isBlank()) {
+            throw new IllegalArgumentException("Currency is required");
+        }
+        String ccy = currency.trim().toUpperCase(Locale.ROOT);
+        if (!SUPPORTED_CURRENCIES.contains(ccy)) {
+            throw ApiException.badRequest("UNSUPPORTED_CURRENCY", "Currency must be one of " + SUPPORTED_CURRENCIES);
+        }
+        return ccy;
     }
 
-    private static TransferResponse toTransferResponse(WalletTransfer transfer, Boolean replayed) {
-        return new TransferResponse(
-                transfer.getId(),
-                transfer.getFromWalletId(),
-                transfer.getToWalletId(),
-                transfer.getAmount(),
-                transfer.getFromBalanceAfter(),
-                transfer.getToBalanceAfter(),
-                replayed,
-                transfer.getCreatedAt()
-        );
-    }
-
-    private static TopUpResponse toTopUpResponse(WalletHistory entry, boolean replayed, String providerReference) {
-        return new TopUpResponse(
-                entry.getId(),
-                entry.getWalletId(),
-                entry.getAmount(),
-                entry.getBalanceAfter(),
-                providerReference,
-                replayed,
-                entry.getCreatedAt()
-        );
+    /** Ordered map that tolerates null values (Map.of does not). */
+    public static Map<String, Object> payload(Object... keyValues) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) {
+            map.put((String) keyValues[i], keyValues[i + 1]);
+        }
+        return map;
     }
 }

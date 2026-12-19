@@ -83,7 +83,7 @@ class SecurityHttpTest {
 
     @Test
     void tokenSignedByAnUntrustedKeyIsRejected() throws Exception {
-        String token = new JwtService(900000, temporaryDirectory.resolve("untrusted.pk8").toString(), true).createAccessToken(1L, "user@finflow.test", List.of(), List.of());
+        String token = new JwtService(900000, temporaryDirectory.resolve("untrusted.pk8").toString(), true).createAccessToken(new AccessTokenClaims(1L, "user@finflow.test", List.of("CUSTOMER"), List.of(), List.of(), null));
         expectUnauthorized(mvc.perform(get("/api/v1/users/me")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)));
     }
@@ -97,6 +97,7 @@ class SecurityHttpTest {
         Instant now = Instant.now();
         String token = Jwts.builder()
                 .header().keyId(keyId).and()
+                .issuer(JwtService.DEFAULT_ISSUER)
                 .subject("0")
                 .claim("email", "user@finflow.test")
                 .claim("orgIds", List.of())
@@ -174,7 +175,7 @@ class SecurityHttpTest {
         mvc.perform(get("/api/v1/orgs/999999")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor(registered)))
                 .andExpect(status().isForbidden())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("code").value("FORBIDDEN"))
                 .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
     }
@@ -185,9 +186,9 @@ class SecurityHttpTest {
         mvc.perform(get("/api/v1/test-security-denial")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenFor(registered)))
                 .andExpect(status().isForbidden())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("code").value("FORBIDDEN"))
-                .andExpect(jsonPath("message").value("Access denied"))
+                .andExpect(jsonPath("detail").value("Access denied"))
                 .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
     }
 
@@ -198,15 +199,16 @@ class SecurityHttpTest {
     }
 
     private String tokenFor(RegisterResponse registered) {
-        return jwtService.createAccessToken(registered.profile().userId(), registered.profile().email(),
-                List.of(), List.of());
+        return jwtService.createAccessToken(new AccessTokenClaims(registered.profile().userId(), registered.profile().email(),
+                List.of("CUSTOMER"), List.of(), List.of(), null));
     }
 
     private void expectUnauthorized(ResultActions result) throws Exception {
         result.andExpect(status().isUnauthorized())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("code").value("UNAUTHORIZED"))
-                .andExpect(jsonPath("message").value("Valid Bearer access token required"))
+                .andExpect(jsonPath("detail").value("Valid Bearer access token required"))
+                .andExpect(jsonPath("status").value(401))
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
     }
 

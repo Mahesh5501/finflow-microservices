@@ -7,7 +7,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import lombok.Getter;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -16,14 +15,13 @@ import java.time.Instant;
 /**
  * Coupon domain model persisted by CouponRepository, created by CouponService,
  * and applied during OrderPlacementService's transaction. It owns active/expiry checks
- * and four-decimal HALF_UP pricing; callers translate invalid state into COUPON_INVALID.
+ * and four-decimal HALF_EVEN pricing; callers translate invalid state into COUPON_INVALID.
  * @Entity/@Table retain coupons and seller/code uniqueness; @Id/IDENTITY use the existing
  * database key. Removing these breaks ORM identity/constraint assumptions. Application
  * duplicate checks improve errors but do not replace the unique index under races.
  * BigDecimal avoids binary floating-point errors. apply returns the discounted total;
  * CommerceOrder calculates the discount amount from its original total.
  */
-@Getter
 @Entity
 @Table(
         name = "coupons",
@@ -91,15 +89,39 @@ public class Coupon {
         // Convert the percentage into a discount factor.
         // Example: 10% discount becomes 1 - 0.10 = 0.90.
         BigDecimal factor = BigDecimal.ONE.subtract(
-                percentOff.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP)
+                percentOff.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_EVEN)
         );
 
         // Apply the factor and round the result to four decimal places.
-        return subtotal.multiply(factor).setScale(4, RoundingMode.HALF_UP);
+        return subtotal.multiply(factor).setScale(4, RoundingMode.HALF_EVEN);
     }
 
     // Deactivates the coupon so it cannot be applied again.
     public void deactivate() {
         this.active = false;
+    }
+
+    public Long getCouponId() {
+        return couponId;
+    }
+
+    public Long getOrganisationId() {
+        return organisationId;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public BigDecimal getPercentOff() {
+        return percentOff;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
     }
 }

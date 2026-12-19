@@ -25,6 +25,11 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>com.finflow</groupId>
+            <artifactId>finflow-common</artifactId>
+            <version>1.0.0</version>
+        </dependency>
         <!-- Reactive API Gateway -->
         <dependency>
             <groupId>org.springframework.cloud</groupId>

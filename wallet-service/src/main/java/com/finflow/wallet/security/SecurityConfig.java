@@ -1,40 +1,52 @@
 package com.finflow.wallet.security;
 
-import com.finflow.wallet.security.WalletProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finflow.wallet.exception.GlobalExceptionHandler;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import java.io.IOException;
+import java.util.List;
+
 /**
- * Wallet APIs require a valid identity JWT + permission claims.
- *
- * <pre>
- * Permission strings come from {@code wallet.security.read-permission} and
- * {@code wallet.security.write-permission} in configuration.
- * </pre>
+ * Stateless JWT security. Fine-grained permissions ({@code wallet:read|write|manage}) are enforced with
+ * {@code @PreAuthorize} on controllers; ownership is enforced in the service layer.
  */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
-    private final JwtAuthFilter jwtAuthFilter;
-    private final WalletProperties walletProperties;
-
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter, WalletProperties walletProperties) {
-        this.jwtAuthFilter = jwtAuthFilter;
-        this.walletProperties = walletProperties;
+    @Bean
+    public JwtAuthFilter jwtAuthFilter(JwksKeyProvider jwksKeyProvider, @Value("${identity.issuer}") String issuer) {
+        return new JwtAuthFilter(jwksKeyProvider, issuer);
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        String readPermission = walletProperties.getSecurity().getReadPermission();
-        String writePermission = walletProperties.getSecurity().getWritePermission();
+    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter jwtAuthFilter) {
+        var registration = new FilterRegistrationBean<>(jwtAuthFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthFilter jwtAuthFilter,
+            ObjectMapper objectMapper
+    ) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -42,32 +54,38 @@ public class SecurityConfig {
                 .formLogin(form -> form.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                        .requestMatchers(HttpMethod.GET,
-                                "/api/v1/customer/wallet/**",
-                                "/api/v1/wallets/**",
-                                "/api/v1/users/**"
-                        ).hasAuthority(readPermission)
-                        .requestMatchers(HttpMethod.POST, "/api/v1/**").hasAuthority(writePermission)
-                        .anyRequest().authenticated()
+                        .requestMatchers(
+                                "/actuator/health/**",
+                                "/actuator/info",
+                                "/actuator/prometheus",
+                                "/v3/api-docs/**",
+                                "/swagger-ui.html",
+                                "/swagger-ui/**"
+                        ).permitAll()
+                        .requestMatchers("/api/**").authenticated()
+                        .anyRequest().denyAll()
                 )
                 .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint((request, response, authException) -> {
-                            response.setStatus(401);
-                            response.setContentType("application/json");
-                            response.getWriter().write(
-                                    "{\"code\":\"UNAUTHORIZED\",\"message\":\"Valid Bearer access token required\"}"
-                            );
-                        })
-                        .accessDeniedHandler((request, response, accessDeniedException) -> {
-                            response.setStatus(403);
-                            response.setContentType("application/json");
-                            response.getWriter().write(
-                                    "{\"code\":\"FORBIDDEN\",\"message\":\"Missing required permission\"}"
-                            );
-                        })
+                        .authenticationEntryPoint((request, response, authException) -> write(
+                                response, objectMapper, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                                "Valid Bearer access token required"))
+                        .accessDeniedHandler((request, response, accessDeniedException) -> write(
+                                response, objectMapper, HttpStatus.FORBIDDEN, "FORBIDDEN",
+                                "Missing required permission"))
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    private static void write(
+            HttpServletResponse response,
+            ObjectMapper objectMapper,
+            HttpStatus status,
+            String code,
+            String detail
+    ) throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        objectMapper.writeValue(response.getOutputStream(), GlobalExceptionHandler.build(status, code, detail, List.of()));
     }
 }

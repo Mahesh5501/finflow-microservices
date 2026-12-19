@@ -1,13 +1,7 @@
-# Postman — Notification Service
+# Notification Service Postman
 
-Port: **18084** · env: `notificationBaseUrl`
+Import [notification-service.postman_collection.json](notification-service.postman_collection.json). It calls notification-service directly at `http://localhost:18084`.
 
-## Import
+List the inbox and notification preferences with a customer access token. New messages appear after other services publish Kafka events, so an empty inbox is normal until those services have run.
 
-1. `postman/FinFlow-Local.postman_environment.json` → **FinFlow Local**
-2. `notification-service/postman/FinFlow-Notification-Service.postman_collection.json`
-
-## Notes
-
-- Inbox is always `/api/v1/notifications/me` (JWT subject).
-- Events arrive from commerce via Kafka; empty inbox usually means Kafka not running or no commerce events yet.
+The shared environment is [FinFlow-Local.postman_environment.json](../../support/postman/FinFlow-Local.postman_environment.json). The full journey through the gateway is in [the Postman guide](../../support/postman/README.md).

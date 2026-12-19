@@ -1,22 +1,28 @@
 package com.finflow.wallet.wallet.persistence;
 
+import com.finflow.wallet.wallet.domain.AccountType;
+import com.finflow.wallet.wallet.domain.SystemAccount;
 import com.finflow.wallet.wallet.domain.Wallet;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
-/**
- * Persistence port for {@link Wallet}.
- *
- * <p><b>Why Spring Data JPA?</b> CRUD and derived queries are enough for this aggregate.
- * Custom SQL can be added later for reconciliation reports without changing the service API.
- *
- * <p><b>Risk:</b> Derived query names must match entity fields. Prefer explicit
- * {@code @Query} when the SQL becomes non-obvious.
- */
+/** Customer wallets and system accounts ({@code wallet_accounts}). Locking lives in the ledger service. */
 public interface WalletRepository extends JpaRepository<Wallet, Long> {
 
-    Optional<Wallet> findByUserId(Long userId);
+    Optional<Wallet> findByUserIdAndCurrency(Long userId, String currency);
 
-    boolean existsByUserId(Long userId);
+    List<Wallet> findByUserIdOrderByIdAsc(Long userId);
+
+    boolean existsByUserIdAndCurrency(Long userId, String currency);
+
+    Optional<Wallet> findBySystemCodeAndCurrency(SystemAccount systemCode, String currency);
+
+    List<Wallet> findByAccountType(AccountType accountType);
+
+    @Query("select coalesce(sum(w.balance), 0) from Wallet w where w.accountType = :type and w.currency = :currency")
+    BigDecimal sumBalanceByTypeAndCurrency(AccountType type, String currency);
 }

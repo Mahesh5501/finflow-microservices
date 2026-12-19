@@ -43,6 +43,7 @@ public class SecurityConfig {
                 .authorizeExchange(ex -> ex
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()  // Browser CORS preflight requests are public.
                         .pathMatchers("/actuator/health", "/actuator/health/**").permitAll() // Health endpoints remain publicly accessible.
+                        .pathMatchers("/actuator/prometheus", "/actuator/info").permitAll() // Scraped by Prometheus inside the compose network.
                         .pathMatchers("/fallback/**").permitAll() // Gateway fallback endpoints remain public.
                         .pathMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll() // Public JWKS endpoint.
                         .pathMatchers(HttpMethod.POST, // Public authentication and onboarding endpoints.
@@ -54,8 +55,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password"
-                        ).permitAll()
-                        .pathMatchers("/api/v1/**").authenticated()  // All other API endpoints require authentication.
+                        ).permitAll()                        .pathMatchers("/api/v1/**").authenticated()  // All other API endpoints require authentication.
                         .pathMatchers("/actuator/**").denyAll() // Other actuator endpoints are not publicly accessible.
                         .anyExchange().denyAll()) // Deny every route not explicitly covered above.
                 .oauth2ResourceServer(oauth2 -> oauth2

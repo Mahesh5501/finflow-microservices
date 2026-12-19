@@ -1,5 +1,6 @@
 package com.finflow.identity.organization.application;
 
+import com.finflow.identity.auth.application.AuthService;
 import com.finflow.identity.organization.dto.InviteMemberResponse;
 import com.finflow.identity.organization.dto.OrgMemberResponse;
 import com.finflow.identity.organization.dto.OrgResponse;

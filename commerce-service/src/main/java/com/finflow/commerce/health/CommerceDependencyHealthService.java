@@ -88,8 +88,8 @@ public class CommerceDependencyHealthService {
     }
 
     private Check probeRedis() {
-        try {
-            String pong = redisConnectionFactory.getConnection().ping();
+        try (var connection = redisConnectionFactory.getConnection()) {
+            String pong = connection.ping();
             return "PONG".equalsIgnoreCase(pong)
                     ? Check.up("redis")
                     : Check.down("redis", "unexpected ping response");

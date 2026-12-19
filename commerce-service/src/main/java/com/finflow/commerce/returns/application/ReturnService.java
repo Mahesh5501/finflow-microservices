@@ -1,5 +1,7 @@
 package com.finflow.commerce.returns.application;
 
+import com.finflow.commerce.audit.AuditService;
+import com.finflow.commerce.security.CallerContext;
 import com.finflow.commerce.order.application.PaymentSettlementService;
 import com.finflow.commerce.returns.dto.ReturnRequestBody;
 import com.finflow.commerce.returns.dto.ReturnResponse;
@@ -53,7 +55,8 @@ public class ReturnService {
     private final ProductRepository productRepository; // Used to retrieve products and restore stock.
     private final PaymentSettlementService paymentSettlementService; // Reuses the existing payment refund workflow.
     private final TransactionTemplate transactionTemplate; // Allows the final database operation to be executed programmatically inside a transaction. This is useful here because the external refund is performed separately from the database finalisation.
-    private final CommerceEventPublisher eventPublisher; // Publishes the return-completed domain event.
+    private final CommerceEventPublisher eventPublisher; // Publishes return.approved and order.refunded events.
+    private final AuditService auditService; // Audits every return state change.
 
     // Constructor injection. Spring provides the required dependencies.
     public ReturnService(
@@ -62,8 +65,10 @@ public class ReturnService {
             ProductRepository productRepository,
             PaymentSettlementService paymentSettlementService,
             TransactionTemplate transactionTemplate,
-            CommerceEventPublisher eventPublisher
+            CommerceEventPublisher eventPublisher,
+            AuditService auditService
     ) {
+        this.auditService = auditService;
         this.returnRequestRepository = returnRequestRepository;
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
@@ -85,6 +90,7 @@ public class ReturnService {
         }
 
         ReturnRequest created = returnRequestRepository.save(new ReturnRequest(orderId, callerUserId, body.reason().trim())); // trim() removes unnecessary leading and trailing spaces.
+        auditService.record("RETURN_REQUESTED", AuditService.RETURN, created.getReturnId(), "orderId=" + orderId);
         return ReturnResponse.from(created);
     }
 
@@ -93,13 +99,16 @@ public class ReturnService {
     public ReturnResponse approve(Long returnId, List<Long> callerOrgIds) {
 
         ReturnRequest request = requireReturn(returnId); // Load the return request.
-        requireOrder(request.getOrderId(), null, callerOrgIds); // Verify that the caller can access the organisation associated with the original order.
+        CommerceOrder order = requireOrder(request.getOrderId(), null, callerOrgIds); // Verify that the caller can access the organisation associated with the original order.
         try {
             request.approve(); // Delegate the state transition to the domain entity.
         } catch (IllegalStateException ex) {
             throw ApiException.conflict("RETURN_STATE", ex.getMessage()); // Convert an invalid domain transition into an API conflict.
         }
-        return ReturnResponse.from(returnRequestRepository.save(request)); // Convert the saved entity to an API response.
+        ReturnRequest saved = returnRequestRepository.save(request);
+        eventPublisher.publish(CommerceEvents.of(order, CommerceEventType.RETURN_APPROVED).withReturn(returnId));
+        auditService.record("RETURN_APPROVED", AuditService.RETURN, returnId, "orderId=" + order.getOrderId());
+        return ReturnResponse.from(saved); // Convert the saved entity to an API response.
     }
 
     // STEP 2B: REJECT RETURN The organisation rejects the return request.
@@ -112,6 +121,7 @@ public class ReturnService {
         } catch (IllegalStateException ex) {
             throw ApiException.conflict("RETURN_STATE", ex.getMessage()); // Convert an invalid domain transition into an API conflict.
         }
+        auditService.record("RETURN_REJECTED", AuditService.RETURN, returnId, "orderId=" + request.getOrderId());
         return ReturnResponse.from(returnRequestRepository.save(request)); // Convert the saved entity to an API response.
     }
 
@@ -123,9 +133,8 @@ public class ReturnService {
             throw ApiException.conflict("RETURN_STATE", "Only APPROVED returns can be completed"); // Only APPROVED returns can be completed.
         }
         paymentSettlementService.settleRefund(order, accessToken); // Attempt the refund through the existing payment service.
-        ReturnResponse completed = transactionTemplate.execute(status -> finalizeComplete(returnId)); // Execute stock restoration and return completion inside the configured transaction. The callback's result becomes the value returned by execute().
-        eventPublisher.publish(CommerceEvents.of(order, CommerceEventType.RETURN_COMPLETED)); // Publish the event after the transaction callback returns.
-        return completed;
+        // Stock restoration, COMPLETED status, the commerce.order.refunded outbox row and the audit entry commit together.
+        return transactionTemplate.execute(status -> finalizeComplete(returnId));
     }
 
     // INTERNAL FINALISATION This method is called from the TransactionTemplate callback. It restores the stock for each item in the original order and changes the return request to COMPLETED.
@@ -152,7 +161,11 @@ public class ReturnService {
         } catch (IllegalStateException ex) {
             throw ApiException.conflict("RETURN_STATE", ex.getMessage()); // Convert an invalid domain transition into an API conflict.
         }
-        return ReturnResponse.from(returnRequestRepository.save(request)); // Convert the saved entity to an API response.
+        ReturnRequest saved = returnRequestRepository.save(request);
+        eventPublisher.publish(CommerceEvents.of(order, CommerceEventType.RETURN_COMPLETED).withReturn(returnId));
+        auditService.record("RETURN_COMPLETED", AuditService.RETURN, returnId,
+                "orderId=" + order.getOrderId() + " refunded=" + order.getTotalAmount());
+        return ReturnResponse.from(saved); // Convert the saved entity to an API response.
     }
 
     // LIST RETURNS FOR AN ORDER Returns are sorted by creation time, newest first.
@@ -187,6 +200,9 @@ public class ReturnService {
             return;
         }
         if (callerOrgIds != null && callerOrgIds.contains(order.getOrganisationId())) {
+            return;
+        }
+        if (CallerContext.isAdmin()) {
             return;
         }
         throw ApiException.forbidden("No access to order " + order.getOrderId());

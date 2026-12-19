@@ -9,13 +9,16 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import lombok.Getter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 
 /**
  * Platform user (auth identity).
- * Interview: store BCrypt hash only; unique email for login.
+ * Interview: store BCrypt hash only; unique email for login. Platform roles live in {@code user_roles}.
  */
 @Getter
 @Entity
@@ -34,6 +37,7 @@ public class User {
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 20)
     private UserStatus status;
 
@@ -43,6 +47,13 @@ public class User {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     protected User() {
     }
@@ -56,6 +67,13 @@ public class User {
         this.createdAt = Instant.now();
     }
 
+    /** Staff accounts seeded from environment bootstrap are trusted as verified. */
+    public static User createVerified(String email, String passwordHash) {
+        User user = new User(email, passwordHash);
+        user.emailVerified = true;
+        return user;
+    }
+
     public boolean isActive() {
         return status == UserStatus.ACTIVE;
     }
@@ -66,5 +84,13 @@ public class User {
 
     public void markEmailVerified() {
         this.emailVerified = true;
+    }
+
+    public void recordLogin() {
+        this.lastLoginAt = Instant.now();
+    }
+
+    public void disable() {
+        this.status = UserStatus.DISABLED;
     }
 }

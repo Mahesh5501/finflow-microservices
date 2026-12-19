@@ -1,13 +1,17 @@
-# FinFlow — one Compose file, one Desktop project: finflow
+# FinFlow Digital Banking Platform — the ONLY compose file.
 #
-# Infra only:   docker compose up -d
-# Infra + apps: docker compose --profile apps up -d --build
-# Stop all:     docker compose --profile apps down
+#   ./scripts/run-bank.sh          # simulated bank only
+#   ./scripts/run-commerce.sh      # shop, with identity and wallet
+#   ./scripts/run-all.sh           # bank and shop together
+#   docker compose down            # stop (add -v to wipe data)
 #
-#   MySQL → localhost:3307  (root/root) · inside network: mysql:3306
-#   Redis → localhost:6379
-#   Kafka → localhost:9092
-#   Wallet → localhost:18082  (profile: apps)
+# Secrets are never written here: every credential is read from .env
+# (git-ignored). Compose refuses to start when a required variable is missing.
+#
+# Host ports
+#   Gateway 18080 | identity 18081 | wallet 18082 | commerce 18083 | notification 18084
+#   account 18085 | credit 18086
+#   MySQL 3307 | Redis 6379 | Kafka 9092 | Mailpit UI 8025 | Prometheus 9090 | Grafana 3000
 
 name: finflow
 
@@ -15,97 +19,369 @@ networks:
   finflow-net:
     name: finflow-net
 
+volumes:
+  finflow-mysql-data:
+  finflow-redis-data:
+  finflow-kafka-data:
+  finflow-documents:
+  finflow-prometheus-data:
+  finflow-grafana-data:
+
+# ---------------------------------------------------------------- shared blocks
+x-app: &app
+  restart: unless-stopped
+  networks: [finflow-net]
+  deploy:
+    resources:
+      limits:
+        memory: 768m
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-app-env: &app-env
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  IDENTITY_JWKS_URL: http://identity-service:18081/.well-known/jwks.json
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?run scripts/init-env.sh}
+  SPRING_FLYWAY_ENABLED: "true"
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+
+x-app-deps: &app-deps
+  mysql:
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+  identity-service:
+    condition: service_healthy
+
 services:
+  # ============================================================ infrastructure
   mysql:
     image: mysql:8.4
-    container_name: mysql
+    container_name: finflow-mysql
     restart: unless-stopped
-    ports:
-      - "3307:3306"
+    ports: ["3307:3306"]
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/init-env.sh}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+      WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:?}
+      COMMERCE_DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
+      LENDING_DB_PASSWORD: ${LENDING_DB_PASSWORD:?}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--transaction-isolation=READ-COMMITTED"]
     volumes:
-      - mysql-data:/var/lib/mysql
-    networks:
-      - finflow-net
+      - finflow-mysql-data:/var/lib/mysql
+      - ./infra/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks: [finflow-net]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 5s
       timeout: 5s
-      retries: 20
-      start_period: 20s
+      retries: 30
+      start_period: 30s
 
   redis:
     image: redis:7.4-alpine
-    container_name: redis
+    container_name: finflow-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
-    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    ports: ["6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - redis-data:/data
-    networks:
-      - finflow-net
+      - finflow-redis-data:/data
+    networks: [finflow-net]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
-      start_period: 5s
 
   kafka:
     image: apache/kafka:3.8.1
-    container_name: kafka
+    container_name: finflow-kafka
     restart: unless-stopped
-    ports:
-      - "9092:9092"
+    ports: ["9092:9092"]
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-    networks:
-      - finflow-net
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - finflow-kafka-data:/var/lib/kafka/data
+    networks: [finflow-net]
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
       timeout: 10s
-      retries: 10
-      start_period: 20s
+      retries: 12
+      start_period: 25s
 
-  # --- application services (opt-in via --profile apps) ---
-  wallet-service:
-    profiles: ["apps"]
-    build: ./wallet-service
-    image: finflow/wallet-service
-    container_name: wallet-service
-    restart: unless-stopped
-    ports:
-      - "18082:18082"
+  kafka-init:
+    image: apache/kafka:3.8.1
+    container_name: finflow-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/wallet?createDatabaseIfNotExist=true
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: root
-      IDENTITY_JWKS_URL: http://host.docker.internal:18081/.well-known/jwks.json
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      BOOTSTRAP: kafka:29092
+    volumes:
+      - ./infra/kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    networks: [finflow-net]
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: finflow-mailpit
+    restart: unless-stopped
+    ports: ["8025:8025", "1025:1025"]
+    networks: [finflow-net]
+
+  # ============================================================ services
+  identity-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: identity-service/Dockerfile
+    image: finflow/identity-service
+    container_name: identity-service
+    profiles: ["bank", "commerce", "apps"]
+    ports: ["18081:18081"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/identity
+      DB_USERNAME: identity_svc
+      DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/identity
+      SPRING_DATASOURCE_USERNAME: identity_svc
+      SPRING_DATASOURCE_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+      REDIS_HOST: redis
+      SPRING_DATA_REDIS_HOST: redis
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+      DOCUMENT_STORAGE_DIR: /data/documents
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_EMPLOYEE_EMAIL: ${BOOTSTRAP_EMPLOYEE_EMAIL:-}
+      BOOTSTRAP_EMPLOYEE_PASSWORD: ${BOOTSTRAP_EMPLOYEE_PASSWORD:-}
+      APP_BASE_URL: http://localhost:18080
+    volumes:
+      - finflow-documents:/data/documents
     depends_on:
       mysql:
         condition: service_healthy
-    networks:
-      - finflow-net
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck: &app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18081 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
 
-volumes:
-  mysql-data:
-    external: true
-    name: mysql-data
-  redis-data:
-    external: true
-    name: redis-data
+  banking-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: banking-service/Dockerfile
+    image: finflow/banking-service
+    container_name: banking-service
+    profiles: ["bank", "apps"]
+    ports: ["18085:18085"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/account
+      DB_USERNAME: account_svc
+      DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/account
+      SPRING_DATASOURCE_USERNAME: account_svc
+      SPRING_DATASOURCE_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
+    depends_on: *app-deps
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18085 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  credit-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: credit-service/Dockerfile
+    image: finflow/credit-service
+    container_name: credit-service
+    profiles: ["bank", "apps"]
+    ports: ["18086:18086"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/credit
+      DB_USERNAME: lending_svc
+      DB_PASSWORD: ${LENDING_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/credit
+      SPRING_DATASOURCE_USERNAME: lending_svc
+      SPRING_DATASOURCE_PASSWORD: ${LENDING_DB_PASSWORD:?}
+      CARD_PAN_HMAC_KEY: ${CARD_PAN_HMAC_KEY:?run scripts/init-env.sh}
+    depends_on: *app-deps
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18086 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  wallet-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: wallet-service/Dockerfile
+    image: finflow/wallet-service
+    container_name: wallet-service
+    profiles: ["bank", "commerce", "apps"]
+    ports: ["18082:18082"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/wallet
+      DB_USERNAME: wallet_svc
+      DB_PASSWORD: ${WALLET_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/wallet
+      SPRING_DATASOURCE_USERNAME: wallet_svc
+      SPRING_DATASOURCE_PASSWORD: ${WALLET_DB_PASSWORD:?}
+      WALLET_EVENTS_KAFKA_ENABLED: "true"
+    depends_on: *app-deps
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18082 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  commerce-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: commerce-service/Dockerfile
+    image: finflow/commerce-service
+    container_name: commerce-service
+    profiles: ["commerce", "apps"]
+    ports: ["18083:18083"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/commerce
+      DB_USERNAME: commerce_svc
+      DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/commerce
+      SPRING_DATASOURCE_USERNAME: commerce_svc
+      SPRING_DATASOURCE_PASSWORD: ${COMMERCE_DB_PASSWORD:?}
+      WALLET_BASE_URL: http://wallet-service:18082
+      WALLET_URL: http://wallet-service:18082
+      COMMERCE_EVENTS_KAFKA_ENABLED: "true"
+    depends_on:
+      <<: *app-deps
+      wallet-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18083 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  notification-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    image: finflow/notification-service
+    container_name: notification-service
+    profiles: ["bank", "commerce", "apps"]
+    ports: ["18084:18084"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/notification
+      DB_USERNAME: notification_svc
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/notification
+      SPRING_DATASOURCE_USERNAME: notification_svc
+      SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      NOTIFICATION_KAFKA_ENABLED: "true"
+      NOTIFICATION_EMAIL_ENABLED: "true"
+      MAIL_HOST: mailpit
+      MAIL_PORT: "1025"
+    depends_on: *app-deps
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18084 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  api-gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    image: finflow/api-gateway
+    container_name: api-gateway
+    profiles: ["bank", "commerce", "apps"]
+    ports: ["18080:18080"]
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+      REDIS_HOST: redis
+      SPRING_DATA_REDIS_HOST: redis
+      IDENTITY_URI: http://identity-service:18081
+      WALLET_URI: http://wallet-service:18082
+      COMMERCE_URI: http://commerce-service:18083
+      NOTIFICATION_URI: http://notification-service:18084
+      BANKING_URI: http://banking-service:18085
+      CREDIT_URI: http://credit-service:18086
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+    depends_on:
+      redis:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      banking-service:
+        condition: service_healthy
+      credit-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+      commerce-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18080 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  # ============================================================ observability
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: finflow-prometheus
+    restart: unless-stopped
+    ports: ["9090:9090"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - finflow-prometheus-data:/prometheus
+    networks: [finflow-net]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: finflow-grafana
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run scripts/init-env.sh}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - finflow-grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [finflow-net]

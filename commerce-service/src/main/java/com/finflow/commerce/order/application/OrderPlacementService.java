@@ -1,5 +1,8 @@
 package com.finflow.commerce.order.application;
 
+import com.finflow.commerce.audit.AuditService;
+import com.finflow.commerce.integration.event.CommerceEventPublisher;
+import com.finflow.commerce.integration.event.CommerceEventType;
 import com.finflow.commerce.order.dto.OrderItemRequest;
 import com.finflow.commerce.order.dto.ShippingAddressRequest;
 import com.finflow.commerce.order.domain.CommerceOrder;
@@ -72,6 +75,9 @@ public class OrderPlacementService {
     private final PaymentOutboxRepository outboxRepository;
     // Coupon feature owns seller-scoped lookup; Coupon owns discount arithmetic.
     private final CouponService couponService;
+    // commerce.order.placed is written to the domain-event outbox in the placement transaction.
+    private final CommerceEventPublisher eventPublisher;
+    private final AuditService auditService;
 
     /**
      * Constructor injection.
@@ -84,13 +90,17 @@ public class OrderPlacementService {
             CommerceOrderRepository orderRepository,
             IdempotencyRecordRepository idempotencyRecordRepository,
             PaymentOutboxRepository outboxRepository,
-            CouponService couponService
+            CouponService couponService,
+            CommerceEventPublisher eventPublisher,
+            AuditService auditService
     ) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.outboxRepository = outboxRepository;
         this.couponService = couponService;
+        this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
     }
 
     /**
@@ -263,6 +273,11 @@ public class OrderPlacementService {
                 order.getOrderId(),
                 sandboxHint == null ? null : sandboxHint.name()
         ));
+
+        // Step 13: Durable event + audit in the same transaction as the order.
+        eventPublisher.publish(CommerceEvents.of(order, CommerceEventType.ORDER_PLACED));
+        auditService.record("ORDER_PLACED", AuditService.ORDER, order.getOrderId(),
+                "status=" + order.getStatus() + " sellerId=" + organisationId + " items=" + order.getItems().size());
 
         // Return the newly created order ID.
         return order.getOrderId();

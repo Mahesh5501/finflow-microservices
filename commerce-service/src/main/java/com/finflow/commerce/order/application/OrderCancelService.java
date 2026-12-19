@@ -1,5 +1,6 @@
 package com.finflow.commerce.order.application;
 
+import com.finflow.commerce.audit.AuditService;
 import com.finflow.commerce.order.dto.OrderResponse;
 import com.finflow.commerce.order.domain.CommerceOrder;
 import com.finflow.commerce.order.domain.OrderItem;
@@ -47,6 +48,8 @@ public class OrderCancelService {
     // The active implementation can be Kafka or logging.
     private final CommerceEventPublisher eventPublisher;
 
+    private final AuditService auditService;
+
     /**
      * Constructor injection.
      *
@@ -55,11 +58,13 @@ public class OrderCancelService {
     public OrderCancelService(
             CommerceOrderRepository orderRepository,
             ProductRepository productRepository,
-            CommerceEventPublisher eventPublisher
+            CommerceEventPublisher eventPublisher,
+            AuditService auditService
     ) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
     }
 
     /**
@@ -111,6 +116,10 @@ public class OrderCancelService {
             }
         }
 
+        // CONFIRMED means CommerceService refunded the wallet before calling this method.
+        OrderStatus previous = order.getStatus();
+        boolean refunded = previous == OrderStatus.CONFIRMED;
+
         // Move the order into its CANCELLED state.
         // The entity's transition rules decide whether this transition
         // is allowed.
@@ -132,6 +141,11 @@ public class OrderCancelService {
                         CommerceEventType.ORDER_CANCELLED
                 )
         );
+        if (refunded) {
+            eventPublisher.publish(CommerceEvents.of(saved, CommerceEventType.ORDER_REFUNDED));
+        }
+        auditService.record("ORDER_CANCELLED", AuditService.ORDER, saved.getOrderId(),
+                "from=" + previous + " refunded=" + refunded);
 
         // Convert the saved entity into the API response.
         return OrderResponse.from(saved);

@@ -38,7 +38,7 @@ public class TokenCleanupJob {
     @Transactional
     public void cleanup() {
         Instant now = Instant.now();
-        int deletedRefreshTokens = refreshTokenRepository.deleteExpiredOrRevoked(now);
+        int deletedRefreshTokens = refreshTokenRepository.deleteExpired(now);
         int deletedResetTokens = passwordResetTokenRepository.deleteExpiredOrUsed(now);
         int deletedVerificationTokens = emailVerificationTokenRepository.deleteExpiredOrUsed(now);
         int deletedInviteTokens = orgInviteTokenRepository.deleteExpiredOrUsed(now);

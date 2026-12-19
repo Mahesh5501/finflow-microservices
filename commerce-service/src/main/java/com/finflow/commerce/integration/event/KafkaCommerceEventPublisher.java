@@ -1,36 +1,45 @@
-
 package com.finflow.commerce.integration.event;
 
+import com.finflow.commerce.observability.CorrelationId;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
+
 /**
- * Kafka implementation of CommerceEventPublisher.
- * It publishes CommerceDomainEvent objects to the configured Kafka topic.
- * This implementation is active only when `commerce.events.kafka-enabled=true`.
+ * Publishes the stored envelope JSON to {@code commerce.events}, keyed by aggregate id (order id) so
+ * per-order ordering holds. Correlation id, event id and event type are also sent as Kafka headers.
  */
 @Component
-@ConditionalOnProperty(
-        name = "commerce.events.kafka-enabled",
-        havingValue = "true"
-)
-public class KafkaCommerceEventPublisher implements CommerceEventPublisher {
+@ConditionalOnProperty(name = "commerce.events.kafka-enabled", havingValue = "true")
+public class KafkaCommerceEventPublisher implements DomainEventTransport {
 
-    private final KafkaTemplate<String, CommerceDomainEvent> kafkaTemplate; // Spring Kafka abstraction used to send messages to Kafka.
+    private static final long SEND_TIMEOUT_SECONDS = 10;
 
-    private final String topic; // Kafka topic to which Commerce events are published. Default value is "commerce.events".
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final String topic;
 
-    // Constructor injection. Spring provides the KafkaTemplate and reads the topic name from application configuration.
-    public KafkaCommerceEventPublisher(KafkaTemplate<String, CommerceDomainEvent> kafkaTemplate, @Value("${commerce.events.topic:commerce.events}") String topic) {
-        this.kafkaTemplate = kafkaTemplate; // Spring Kafka abstraction used to send messages to Kafka.
-        this.topic = topic; // Kafka topic to which Commerce events are published.
+    public KafkaCommerceEventPublisher(
+            KafkaTemplate<String, String> commerceEventKafkaTemplate,
+            @Value("${commerce.events.topic:commerce.events}") String topic
+    ) {
+        this.kafkaTemplate = commerceEventKafkaTemplate;
+        this.topic = topic;
     }
 
-    // Publishes one Commerce domain event to Kafka. The event is published to the configured Kafka topic. The event is published with the orderId as the Kafka message key. Kafka uses the key when choosing a partition. Messages with the same key are routed to the same partition, which helps preserve per-order ordering within that partition. send() is asynchronous. This method currently does not wait for the broker acknowledgement or inspect the send result.
     @Override
-    public void publish(CommerceDomainEvent event) {
-        kafkaTemplate.send(topic, String.valueOf(event.orderId()), event);
+    public void send(DomainEventOutbox row) throws Exception {
+        ProducerRecord<String, String> record = new ProducerRecord<>(topic, row.getAggregateKey(), row.getPayload());
+        if (row.getCorrelationId() != null) {
+            record.headers().add(CorrelationId.HEADER, row.getCorrelationId().getBytes(StandardCharsets.UTF_8));
+            record.headers().add(CorrelationId.MDC_KEY, row.getCorrelationId().getBytes(StandardCharsets.UTF_8));
+        }
+        record.headers().add("eventId", row.getEventId().getBytes(StandardCharsets.UTF_8));
+        record.headers().add("eventType", row.getEventType().getBytes(StandardCharsets.UTF_8));
+        kafkaTemplate.send(record).get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 }

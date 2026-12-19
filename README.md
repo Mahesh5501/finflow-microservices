@@ -1,99 +1,75 @@
 # FinFlow microservices
 
-One Compose file (`docker-compose.yml`), project name **finflow**, shared network `finflow-net`.
-
-| Container | Host port | Notes |
-|-----------|-----------|--------|
-| `mysql` | `3307` | `root` / `root` · inside Docker: `mysql:3306` |
-| `redis` | `6379` | no password (local only) |
-| `kafka` | `9092` | KRaft single-node |
-| `wallet-service` | `18082` | only with `--profile apps` |
-
-## Run
+FinFlow uses Java 21, Spring Boot, Maven and a shared local Compose stack. Seven platform services are independent Maven projects. Shared correlation-id and money rules live in `finflow-common`. Install that library once before building a service:
 
 ```bash
-# infra only (mysql, redis, kafka)
-docker compose up -d
-
-# infra + wallet (and later other profile: apps services)
-docker compose --profile apps up -d --build
-
-docker compose ps
+cd finflow-common && mvn -B -DskipTests install
 ```
 
-Stop:
+## Layout
+
+Each service folder is one deployable application: `pom.xml`, `Dockerfile`, `src`, `README.md`, and `postman`. Runtime support stays next to them.
+
+| Path | Role |
+|---|---|
+| `api-gateway` | Edge. Port 18080 |
+| `identity-service` | Users, organisations, tokens. Port 18081 |
+| `wallet-service` | Wallets. Port 18082 |
+| `commerce-service` | Catalogue, carts, orders. Port 18083 |
+| `notification-service` | Inbox. Port 18084 |
+| `banking-service` | Bank accounts and the general ledger. Port 18085 |
+| `credit-service` | Cards, billing, disputes, loans. Port 18086 |
+| `finflow-common` | Shared library. Not a running service |
+| `infra` | MySQL init, Kafka topics, Prometheus, Grafana |
+| `scripts` | Start infrastructure or one service |
+| `docker-compose.yml` | All seven services together |
+| `support` | Design notes and the combined Postman collection. The platform runs without this folder |
+
+Inside a service, Java packages follow the business capability (`ledger`, `card`, `loan`, `order`), not a second copy of the service name.
+
+## Run one service
+
+From Git Bash at the repository root, start infrastructure once, then start the service you want. Repeat the second command in another terminal for each extra service.
 
 ```bash
-docker compose --profile apps down   # stops everything including wallet
-# or without profile — stops only currently running infra containers if apps not started that way
-docker compose down
+./scripts/run-infra.sh
+./scripts/run-service.sh identity-service
+./scripts/run-service.sh banking-service
 ```
 
-Wipe data volumes:
+Allowed names: `api-gateway`, `identity-service`, `wallet-service`, `commerce-service`, `notification-service`, `banking-service`, `credit-service`.
+
+The scripts create the ignored `.env` file. Local ports are MySQL 3307, Redis 6379, Kafka 9092, and Mailpit 8025.
+
+## Two systems
+
+The bank and the shop are separate. Money in the shop comes from the wallet. Money in the bank is the ledger in `banking-service`. Card and loan movements settle on that ledger. Deposits, external transfers, the credit bureau, and the card network are simulated. No real payment rail is called.
+
+| System | Command | What starts |
+|---|---|---|
+| Bank | `./scripts/run-bank.sh` | Gateway, identity, wallet, notifications, banking, credit |
+| Shop | `./scripts/run-commerce.sh` | Gateway, identity, wallet, notifications, commerce |
+| Both | `./scripts/run-all.sh` | Bank and shop |
+
+Bank journey: register, verify, log in, open a savings account, deposit or transfer, read the statement, then apply for a card or a loan. Shop journey: the same login, then catalogue, cart, and checkout against the wallet.
+
+## Run all services together
 
 ```bash
-docker compose down -v
+./scripts/run-all.sh
 ```
 
-Change the Desktop group name via top-level `name: finflow` in the compose file.
+Or `docker compose --profile apps up -d --build`. The gateway is `http://localhost:18080`. Direct service ports are in the table above.
 
-## Services (ports)
+## Test the APIs
 
-| Service | Port |
-|---------|------|
-| api-gateway | `18080` |
-| identity-service | `18081` |
-| wallet-service | `18082` |
-| commerce-service | `18083` |
-| notification-service | `18084` |
+Each service has its own collection under `<service>/postman`. The combined collection, which calls every platform service through the gateway, is [support/postman/README.md](support/postman/README.md).
 
-## Service Docker images
+## Which document to read
 
-Each service has a multi-stage `Dockerfile` (Maven + JDK 21 → Temurin JRE 21).
-
-```bash
-# from a service folder, e.g. wallet-service
-docker build -t finflow/wallet-service .
-docker run --rm -p 18082:18082 \
-  -e SPRING_DATASOURCE_URL=jdbc:mysql://host.docker.internal:3307/wallet \
-  -e SPRING_DATASOURCE_USERNAME=root \
-  -e SPRING_DATASOURCE_PASSWORD=root \
-  finflow/wallet-service
-```
-
-Same pattern for the others (`finflow/api-gateway`, `finflow/identity-service`, …). Start root `docker compose` first so MySQL/Redis/Kafka are up. Override hostnames with env vars when containers talk to each other (e.g. `mysql` instead of `host.docker.internal`).
-
-## Redis model (intentional)
-
-Redis is shared infra only — one Docker instance, like MySQL. There is **no** Redis microservice and **no** `finflow-common` / Redis starter jar yet.
-
-- Each service connects with Spring Data Redis (`spring.data.redis.*`).
-- Extract a thin shared Maven helper only after **2+ Spring MVC** services copy the same Redis+fallback pattern (e.g. wallet idempotency cache + identity rate limit). Gateway keeps Spring Cloud `RedisRateLimiter` (reactive) — do not force it into that jar.
-
-### Keyspace convention
-
-Prefix every key with the owning service so one Redis stays multi-tenant-safe locally:
-
-| Prefix | Owner | Example |
-|--------|--------|---------|
-| `identity:` | identity-service | `identity:ratelimit:{ip-or-email}` |
-| `gateway:` | api-gateway | `gateway:user:{sub}` / `gateway:ip:{addr}` (SCG wraps as `request_rate_limiter.{id}.*`) |
-| `wallet:` | wallet-service | reserved for future Redis cache / SET NX idempotency |
-
-## Who uses what
-
-| Dependency | Consumers |
-|------------|-----------|
-| MySQL | `identity` · `wallet` · `commerce` · `notification` (each creates its own DB) |
-| Redis | `api-gateway` edge rate limit · `identity-service` auth rate limit · `wallet-service` (future, prefixed `wallet:`) |
-
-## Gateway / identity Redis
-
-```properties
-# both services
-spring.data.redis.host=localhost
-spring.data.redis.port=6379
-
-# gateway (always Redis — start compose first)
-app.rate-limit.replenish-rate=50
-```
+| Question | Document |
+|---|---|
+| How do I start a service? | This file, then that service's `README.md` |
+| What does this service own? | `<service>/README.md` |
+| How do the services fit together? | [support/docs/SERVICE_CATALOG.md](support/docs/SERVICE_CATALOG.md) |
+| Where is everything else? | [support/README.md](support/README.md) |

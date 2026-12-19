@@ -1,18 +1,17 @@
 package com.finflow.identity.security.ratelimit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.finflow.identity.exception.ApiException;
+import com.finflow.identity.exception.ProblemDetails;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -24,6 +23,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final Set<String> LIMITED = Set.of(
             "/api/v1/auth/login",
+            "/api/v1/auth/register",
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/resend-verification"
     );
@@ -43,25 +43,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
             try {
                 String key = path + "|" + clientKey(request);
                 if (!rateLimitService.tryConsume(key)) {
-                    writeApiError(response, ApiException.tooManyRequests("Too many attempts — try again later"));
+                    ProblemDetails.write(response, objectMapper, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED",
+                            "Too many attempts — try again later");
                     return;
                 }
             } catch (DataAccessException ex) {
                 // Fail closed (no unlimited login), but do not pretend this is a missing Bearer token.
-                writeApiError(response, ApiException.serviceUnavailable("RATE_LIMIT_UNAVAILABLE", "Login rate limiting is unavailable — ensure Redis is running"));
+                ProblemDetails.write(response, objectMapper, HttpStatus.SERVICE_UNAVAILABLE, "RATE_LIMIT_UNAVAILABLE",
+                        "Login rate limiting is unavailable — ensure Redis is running");
                 return;
             }
         }
         filterChain.doFilter(request, response);
-    }
-
-    private void writeApiError(HttpServletResponse response, ApiException ex) throws IOException {
-        response.setStatus(ex.getStatus().value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        objectMapper.writeValue(response.getOutputStream(), Map.of(
-                "code", ex.getCode(),
-                "message", ex.getMessage()
-        ));
     }
 
     /**

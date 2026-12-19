@@ -3,6 +3,7 @@ package com.finflow.commerce.order.persistence;
 import com.finflow.commerce.order.domain.CommerceOrder;
 import com.finflow.commerce.order.domain.OrderStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -20,9 +21,10 @@ import java.util.List;
  * same. Repositories do not authenticate callers: application services must supply
  * owner/seller constraints and define transactions spanning multiple repositories.
  * Native SQL is an alternative for database-specific operations, at a portability cost.
+ * Specifications back the keyset (cursor) list queries in CommerceService.
  */
 public interface CommerceOrderRepository
-        extends JpaRepository<CommerceOrder, Long> {
+        extends JpaRepository<CommerceOrder, Long>, JpaSpecificationExecutor<CommerceOrder> {
 
     /**
      * Finds orders belonging to one customer within one organisation.

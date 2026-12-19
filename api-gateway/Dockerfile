@@ -1,12 +1,19 @@
 # FinFlow api-gateway — multi-stage build (JDK 21 + Maven → JRE 21)
-# Build:  docker build -t finflow/api-gateway .
+# Build from the repository root:
+#   docker build -f api-gateway/Dockerfile -t finflow/api-gateway .
 # Run:    docker run --rm -p 18080:18080 finflow/api-gateway
 
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 
-COPY pom.xml ./
-COPY src ./src
+COPY finflow-common/pom.xml /workspace/finflow-common/pom.xml
+COPY finflow-common/src /workspace/finflow-common/src
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B -q -DskipTests -f /workspace/finflow-common/pom.xml install
+
+WORKDIR /workspace/api-gateway
+COPY api-gateway/pom.xml ./
+COPY api-gateway/src ./src
 
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -DskipTests package

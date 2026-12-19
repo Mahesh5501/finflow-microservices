@@ -10,7 +10,9 @@ import com.finflow.identity.integration.mail.MailService;
 import com.finflow.identity.organization.persistence.MembershipRepository;
 import com.finflow.identity.organization.persistence.OrgInviteTokenRepository;
 import com.finflow.identity.organization.persistence.OrgRepository;
+import com.finflow.identity.organization.audit.application.AuditService;
 import com.finflow.identity.auth.persistence.UserRepository;
+import com.finflow.identity.security.AuthorizationProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,7 +50,8 @@ class OrgServiceQueryTest {
     @BeforeEach
     void createService() {
         service = new OrgService(orgRepository, membershipRepository, userRepository,
-                mock(OrgInviteTokenRepository.class), mock(MailService.class), mock(AuditService.class), 3600000);
+                mock(OrgInviteTokenRepository.class), mock(MailService.class), mock(AuditService.class),
+                authorizationProperties(), 3600000);
     }
 
     @Test
@@ -150,6 +154,15 @@ class OrgServiceQueryTest {
         when(membershipRepository.findByUserIdAndOrgId(10L, 7L)).thenReturn(Optional.of(admin));
         when(orgRepository.existsById(7L)).thenReturn(true);
         return admin;
+    }
+
+    private static AuthorizationProperties authorizationProperties() {
+        AuthorizationProperties properties = new AuthorizationProperties();
+        properties.setOrgRole(Map.of(
+                "ORG_ADMIN", "org:manage,members:manage",
+                "FINANCE_OPERATOR", "wallet:read",
+                "MEMBER", "wallet:read"));
+        return properties;
     }
 
     private Org organisation(Long id) {

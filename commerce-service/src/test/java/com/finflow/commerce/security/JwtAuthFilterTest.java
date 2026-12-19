@@ -80,7 +80,7 @@ class JwtAuthFilterTest {
         var user = (AuthenticatedUser) authentication.getPrincipal();
         assertEquals(123L, user.userId());
         assertEquals(List.of(456L), user.orgIds());
-        assertEquals(List.of("commerce:read", "commerce:write"), user.permissions());
+        assertEquals(List.of("commerce:read", "commerce:write", "commerce:merchant"), user.permissions());
     }
 
     @Test

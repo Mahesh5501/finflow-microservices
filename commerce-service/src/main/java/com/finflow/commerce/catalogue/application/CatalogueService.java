@@ -8,6 +8,7 @@ import com.finflow.commerce.catalogue.dto.ProductUpdateRequest;
 import com.finflow.commerce.catalogue.domain.Category;
 import com.finflow.commerce.catalogue.domain.Product;
 import com.finflow.commerce.exception.ApiException;
+import com.finflow.commerce.security.CallerContext;
 import com.finflow.commerce.seller.MerchantSellerAccess;
 import com.finflow.commerce.catalogue.persistence.CategoryRepository;
 import com.finflow.commerce.catalogue.persistence.ProductRepository;
@@ -386,6 +387,9 @@ public class CatalogueService {
      * Keep this check in the application layer even if the controller already receives an authenticated principal.
      */
     private static void requireOrgAccess(List<Long> callerOrgIds, Long organisationId) {
+        if (CallerContext.isAdmin()) {
+            return;
+        }
         if (callerOrgIds == null || !callerOrgIds.contains(organisationId)) {
             throw ApiException.forbidden("No access to organisation " + organisationId);
         }

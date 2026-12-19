@@ -4,10 +4,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.Locale;
 
 /**
- * Local/test payment gateway: approves all top-ups and returns a synthetic PG reference.
- * Replace with a real adapter when integrating Razorpay/Stripe (property {@code wallet.topup.provider=stub|razorpay}).
+ * SIMULATED card/UPI/net-banking gateway — no real money moves and no card data is accepted.
+ * Approves every capture except references starting with {@code decline} (deterministic failure path for tests/demos).
+ * Replace with a real PG adapter implementing {@link TopUpPaymentProvider} ({@code wallet.topup.provider}).
  */
 @Component
 @ConditionalOnProperty(name = "wallet.topup.provider", havingValue = "stub")
@@ -24,7 +26,10 @@ public class StubTopUpPaymentProvider implements TopUpPaymentProvider {
         if (clientPaymentReference == null || clientPaymentReference.isBlank()) {
             return TopUpPaymentResult.declined("PAYMENT_REFERENCE_REQUIRED");
         }
-        String pgRef = "stub-" + method.name().toLowerCase() + "-" + clientPaymentReference.trim();
-        return TopUpPaymentResult.approved(pgRef);
+        String reference = clientPaymentReference.trim();
+        if (reference.toLowerCase(Locale.ROOT).startsWith("decline")) {
+            return TopUpPaymentResult.declined("SIMULATED_DECLINE");
+        }
+        return TopUpPaymentResult.approved("sim-" + method.name().toLowerCase(Locale.ROOT) + "-" + reference);
     }
 }

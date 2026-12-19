@@ -5,6 +5,7 @@ import com.finflow.commerce.coupon.dto.CouponRequest;
 import com.finflow.commerce.coupon.dto.CouponResponse;
 import com.finflow.commerce.coupon.persistence.CouponRepository;
 import com.finflow.commerce.exception.ApiException;
+import com.finflow.commerce.security.CallerContext;
 import com.finflow.commerce.seller.MerchantSellerAccess;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,6 +89,9 @@ public class CouponService {
     }
 
     private static void requireOrgAccess(List<Long> callerOrgIds, Long organisationId) {
+        if (CallerContext.isAdmin()) {
+            return;
+        }
         if (callerOrgIds == null || !callerOrgIds.contains(organisationId)) {
             throw ApiException.forbidden("No access to organisation " + organisationId);
         }

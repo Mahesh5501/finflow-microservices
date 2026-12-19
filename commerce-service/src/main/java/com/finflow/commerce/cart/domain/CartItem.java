@@ -10,7 +10,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import lombok.Getter;
 
 /**
  * Cart domain child created by Cart, read by CartService and persisted through
@@ -21,7 +20,6 @@ import lombok.Getter;
  * parent avoids unnecessary cart loading; eager fetching is possible but increases
  * query/serialization coupling. APIs expose CartItemResponse instead of entities.
  */
-@Getter
 @Entity
 @Table(
         name = "cart_items",
@@ -73,5 +71,21 @@ public class CartItem {
     // Updates the quantity.
     public void setQuantity(int quantity) {
         this.quantity = quantity;
+    }
+
+    public Long getCartItemId() {
+        return cartItemId;
+    }
+
+    public Cart getCart() {
+        return cart;
+    }
+
+    public Long getProductId() {
+        return productId;
+    }
+
+    public int getQuantity() {
+        return quantity;
     }
 }

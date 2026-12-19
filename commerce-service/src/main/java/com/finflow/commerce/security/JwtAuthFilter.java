@@ -132,8 +132,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                  */
                 var auth = new UsernamePasswordAuthenticationToken(principal, null, AuthorityUtils.createAuthorityList(permissions.toArray(String[]::new)));
                 SecurityContextHolder.getContext().setAuthentication(auth); // Store authentication for the current request. Controllers can now access it through Authentication.
+                log.debug("JWT accepted userId={} email={}", userId, Masking.email(email));
 
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                log.debug("JWT rejected: {}", ex.getClass().getSimpleName());
                 /**
                  * If token parsing, signature verification, key lookup, or claim conversion fails, remove any existing authentication.
                  * The request continues through the filter chain.

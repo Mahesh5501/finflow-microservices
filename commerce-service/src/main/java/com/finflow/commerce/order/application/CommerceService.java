@@ -1,5 +1,12 @@
 package com.finflow.commerce.order.application;
 
+import com.finflow.commerce.audit.AuditService;
+import com.finflow.commerce.common.Cursor;
+import com.finflow.commerce.common.CursorPage;
+import com.finflow.commerce.security.CallerContext;
+import com.finflow.commerce.seller.MerchantSellerAccess;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import com.finflow.commerce.order.dto.CreateOrderRequest;
 import com.finflow.commerce.order.dto.OrderResponse;
 import com.finflow.commerce.order.domain.CommerceOrder;
@@ -74,6 +81,9 @@ public class CommerceService {
     private final PaymentSettlementService paymentSettlementService;
     private final OrderCancelService orderCancelService;
     private final CommerceEventPublisher eventPublisher;
+    private final AuditService auditService;
+
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("orderId"));
 
     /*
      * Constructor injection.
@@ -89,7 +99,8 @@ public class CommerceService {
             OrderPlacementService orderPlacementService,
             PaymentSettlementService paymentSettlementService,
             OrderCancelService orderCancelService,
-            CommerceEventPublisher eventPublisher
+            CommerceEventPublisher eventPublisher,
+            AuditService auditService
     ) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
@@ -97,6 +108,7 @@ public class CommerceService {
         this.paymentSettlementService = paymentSettlementService;
         this.orderCancelService = orderCancelService;
         this.eventPublisher = eventPublisher;
+        this.auditService = auditService;
     }
 
     /*
@@ -215,7 +227,7 @@ public class CommerceService {
             List<Long> callerOrgIds,
             boolean mineOnly
     ) {
-        Long sellerId = com.finflow.commerce.seller.MerchantSellerAccess.requireSellerId(callerOrgIds);
+        Long sellerId = MerchantSellerAccess.requireSellerId(callerOrgIds);
         return listOrders(sellerId, callerUserId, callerOrgIds, mineOnly);
     }
 
@@ -253,6 +265,66 @@ public class CommerceService {
                 .stream()
                 .map(OrderResponse::from)
                 .toList();
+    }
+
+    /**
+     * Cursor-paginated customer order history, newest first.
+     */
+    @Transactional(readOnly = true)
+    public CursorPage<OrderResponse> listCustomerOrdersPage(Long callerUserId, Integer limit, String cursor) {
+        Specification<CommerceOrder> spec = (root, query, cb) -> cb.equal(root.get("customerUserId"), callerUserId);
+        return page(spec, limit, cursor);
+    }
+
+    /**
+     * Cursor-paginated merchant order list. The seller comes from the JWT org; an explicit sellerId
+     * must be one of the caller's orgs, except for admin:all callers who may inspect any seller.
+     */
+    @Transactional(readOnly = true)
+    public CursorPage<OrderResponse> listSellerOrdersPage(
+            Long callerUserId,
+            List<Long> callerOrgIds,
+            Long requestedSellerId,
+            boolean mineOnly,
+            Integer limit,
+            String cursor
+    ) {
+        Long sellerId;
+        if (requestedSellerId != null) {
+            requireOrgAccess(callerOrgIds, requestedSellerId);
+            sellerId = requestedSellerId;
+        } else {
+            sellerId = MerchantSellerAccess.requireSellerId(callerOrgIds);
+        }
+        Specification<CommerceOrder> spec = (root, query, cb) -> cb.equal(root.get("organisationId"), sellerId);
+        if (mineOnly) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("customerUserId"), callerUserId));
+        }
+        return page(spec, limit, cursor);
+    }
+
+    private CursorPage<OrderResponse> page(Specification<CommerceOrder> base, Integer limit, String cursor) {
+        int size = CursorPage.clampLimit(limit);
+        Specification<CommerceOrder> spec = base;
+        if (cursor != null && !cursor.isBlank()) {
+            Cursor after = Cursor.decode(cursor);
+            spec = spec.and((root, query, cb) -> cb.or(
+                    cb.lessThan(root.get("createdAt"), after.createdAt()),
+                    cb.and(
+                            cb.equal(root.get("createdAt"), after.createdAt()),
+                            cb.lessThan(root.get("orderId"), after.id())
+                    )
+            ));
+        }
+        List<CommerceOrder> rows = orderRepository.findBy(spec, q -> q.sortBy(NEWEST_FIRST).limit(size + 1).all());
+        boolean hasMore = rows.size() > size;
+        List<CommerceOrder> pageRows = hasMore ? rows.subList(0, size) : rows;
+        String nextCursor = null;
+        if (hasMore) {
+            CommerceOrder last = pageRows.get(pageRows.size() - 1);
+            nextCursor = new Cursor(last.getCreatedAt(), last.getOrderId()).encode();
+        }
+        return new CursorPage<>(pageRows.stream().map(OrderResponse::from).toList(), nextCursor, hasMore);
     }
 
     /*
@@ -323,6 +395,7 @@ public class CommerceService {
 
         // Save the updated order.
         CommerceOrder saved = orderRepository.save(order);
+        auditService.record("ORDER_FULFILMENT_STARTED", AuditService.ORDER, orderId, "status=FULFILMENT_PENDING");
 
         // Initialise/load the items collection while the transaction
         // is active, so response mapping can access it.
@@ -357,9 +430,11 @@ public class CommerceService {
         }
 
         // Apply the domain state transition.
+        OrderStatus previous = order.getStatus();
         order.transitionTo(OrderStatus.FULFILLED);
 
         CommerceOrder saved = orderRepository.save(order);
+        auditService.record("ORDER_FULFILLED", AuditService.ORDER, orderId, "from=" + previous);
 
         // Initialise the items collection before mapping the response.
         saved.getItems().size();
@@ -397,6 +472,7 @@ public class CommerceService {
         }
         requireOrgAccess(callerOrgIds, order.getOrganisationId());
     }
+
 
     private Long resolveSellerFromItems(Long explicitOrganisationId, List<OrderItemRequest> items) {
         if (explicitOrganisationId != null) {
@@ -442,13 +518,16 @@ public class CommerceService {
      * COMMON ORGANISATION ACCESS CHECK
      *
      * callerOrgIds represents the organisations the authenticated
-     * caller is allowed to access.
+     * caller is allowed to access. admin:all overrides the seller scope.
      */
     private static void requireOrgAccess(
             List<Long> callerOrgIds,
             Long organisationId
     ) {
 
+        if (CallerContext.isAdmin()) {
+            return;
+        }
         if (callerOrgIds == null || !callerOrgIds.contains(organisationId)) {
             throw ApiException.forbidden(
                     "No access to organisation " + organisationId

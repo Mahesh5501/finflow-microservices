@@ -10,7 +10,6 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
-import lombok.Getter;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -30,7 +29,6 @@ import java.util.Optional;
  * Pessimistic locking is an alternative for contested rows, with blocking/deadlock cost.
  * Cascade/orphan removal makes deleting lines persist through this aggregate.
  */
-@Getter
 @Entity
 @Table(
         name = "carts",
@@ -131,5 +129,29 @@ public class Cart {
     // Updates the cart timestamp after a cart operation.
     private void touch() {
         this.updatedAt = Instant.now();
+    }
+
+    public Long getCartId() {
+        return cartId;
+    }
+
+    public Long getCustomerUserId() {
+        return customerUserId;
+    }
+
+    public Long getOrganisationId() {
+        return organisationId;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public List<CartItem> getItems() {
+        return items;
     }
 }

@@ -13,6 +13,8 @@ public record UserProfileResponse(
         boolean emailVerified,
         Instant createdAt,
         List<Long> orgIds,
-        List<String> permissions
+        List<String> permissions,
+        List<String> roles,
+        String customerStatus
 ) {
 }

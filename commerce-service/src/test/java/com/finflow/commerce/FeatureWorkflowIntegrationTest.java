@@ -1,5 +1,7 @@
 package com.finflow.commerce;
 
+import com.finflow.commerce.audit.AuditLogRepository;
+import com.finflow.commerce.audit.AuditService;
 import com.finflow.commerce.cart.application.CartService;
 import com.finflow.commerce.cart.dto.CartItemRequest;
 import com.finflow.commerce.catalogue.application.CatalogueService;
@@ -8,8 +10,11 @@ import com.finflow.commerce.catalogue.dto.ProductResponse;
 import com.finflow.commerce.catalogue.persistence.ProductRepository;
 import com.finflow.commerce.coupon.application.CouponService;
 import com.finflow.commerce.coupon.dto.CouponRequest;
+import com.finflow.commerce.common.CursorPage;
 import com.finflow.commerce.exception.ApiException;
 import com.finflow.commerce.integration.event.CommerceEventPublisher;
+import com.finflow.commerce.integration.event.DomainEventOutbox;
+import com.finflow.commerce.integration.event.DomainEventOutboxRepository;
 import com.finflow.commerce.order.application.CommerceService;
 import com.finflow.commerce.order.application.PaymentSettlementService;
 import com.finflow.commerce.order.domain.CommerceOrder;
@@ -76,6 +81,9 @@ class FeatureWorkflowIntegrationTest {
     @Autowired private PaymentOutboxRepository outbox;
     @Autowired private TransactionTemplate transactions;
     @Autowired private CommerceEventPublisher events;
+    @Autowired private AuditService audit;
+    @Autowired private AuditLogRepository auditLogs;
+    @Autowired private DomainEventOutboxRepository domainEvents;
     @Autowired private MockMvc mvc;
 
     @Test
@@ -172,12 +180,38 @@ class FeatureWorkflowIntegrationTest {
             }
         };
         PaymentSettlementService settlement = new PaymentSettlementService(
-                orderRepository, outbox, products, approved, transactions, events);
+                orderRepository, outbox, products, approved, transactions, events, audit);
         CommerceOrder result = settlement.settleCharge(pending.orderId(), "test-token");
         assertEquals(OrderStatus.CONFIRMED, result.getStatus());
         assertEquals(70L, result.getPaymentWalletId());
         assertEquals(80L, result.getPaymentTransactionId());
         assertEquals(OutboxStatus.DONE, outbox.findByOrderId(pending.orderId()).orElseThrow().getStatus());
+
+        List<String> eventTypes = domainEvents.findByAggregateKeyOrderByIdAsc(String.valueOf(pending.orderId()))
+                .stream().map(DomainEventOutbox::getEventType).toList();
+        assertEquals(List.of("commerce.order.placed", "commerce.order.paid"), eventTypes);
+        assertTrue(auditLogs.findByResourceTypeAndResourceIdOrderByIdAsc(
+                        AuditService.ORDER, String.valueOf(pending.orderId()))
+                .stream().anyMatch(log -> log.getAction().contains("PAID")));
+    }
+
+    @Test
+    void customerOrderListUsesCursorPagination() {
+        long buyer = 7_000L + Math.abs(UUID.randomUUID().getMostSignificantBits() % 1_000_000L);
+        ProductResponse product = product();
+        for (int i = 0; i < 3; i++) {
+            orders.createOrder(buyer, List.of(), key(), null,
+                    new CreateOrderRequest(SELLER, List.of(new OrderItemRequest(product.productId(), 1)),
+                            null, null, PaymentOutcome.UNCERTAIN));
+        }
+        CursorPage<OrderResponse> first = orders.listCustomerOrdersPage(buyer, 2, null);
+        assertEquals(2, first.items().size());
+        assertTrue(first.hasMore());
+        CursorPage<OrderResponse> second = orders.listCustomerOrdersPage(buyer, 2, first.nextCursor());
+        assertEquals(1, second.items().size());
+        assertFalse(second.hasMore());
+        assertNull(second.nextCursor());
+        assertTrue(first.items().stream().noneMatch(o -> o.orderId().equals(second.items().getFirst().orderId())));
     }
 
     @Test
@@ -226,11 +260,11 @@ class FeatureWorkflowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":1,\"quantity\":0}"))
                 .andExpect(status().isBadRequest());
         String body = "{\"code\":\"" + key() + "\",\"percentOff\":10}";
-        mvc.perform(post("/api/v1/merchant/coupons").with(authentication(auth(100L, MERCHANT_ORGS, "commerce:write")))
+        mvc.perform(post("/api/v1/merchant/coupons").with(authentication(auth(100L, MERCHANT_ORGS, "commerce:merchant")))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated()).andExpect(jsonPath("sellerId").value(SELLER))
                 .andExpect(jsonPath("active").value(true));
-        mvc.perform(post("/api/v1/merchant/coupons").with(authentication(auth(100L, List.of(502L), "commerce:write")))
+        mvc.perform(post("/api/v1/merchant/coupons").with(authentication(auth(100L, List.of(502L), "commerce:merchant")))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/merchant/orders")

@@ -1,58 +1,55 @@
 # Commerce Service — Postman
 
-**Collection:** `FinFlow-Commerce-Service.postman_collection.json`  
-**Port:** `18083` · variable `commerceBaseUrl`
+**Collection:** `commerce-service.postman_collection.json`
+**Port:** `18083` · variable `baseUrl`
 
 ## Import
 
-1. FinFlow Local environment: `../../postman/FinFlow-Local.postman_environment.json` (repo root `postman/`)
-2. Identity + Wallet collections (for tokens and wallet)
-3. This collection
+1. Import this collection. The shared environment is [FinFlow-Local.postman_environment.json](../../support/postman/FinFlow-Local.postman_environment.json).
+2. Get tokens from the identity-service collection:
+   - `accessToken`: a customer token with `commerce:read` and `commerce:write`.
+   - `merchantToken`: a seller token with `commerce:merchant` whose `organisationIds` contains the seller org.
+   - An `admin:all` token works in either variable.
+3. For wallet payments, the customer needs a funded wallet (wallet-service collection).
 
 ## Collection layout
 
-| Folder | Audience | Purpose |
-|--------|----------|---------|
-| **01 Health** | Ops | Actuator + dependency checks |
-| **02 Customer — Browse** | Buyer | Categories, search, product detail |
-| **03 Customer — Cart & checkout** | Buyer | Cart CRUD; checkout → `{ "orders": [...] }` |
-| **04 Customer — Orders** | Buyer | Direct order, list, pay, cancel |
-| **05 Customer — Returns** | Buyer | Request + list |
-| **06 Merchant — Catalogue** | Seller | Category, product create/update |
-| **07 Merchant — Coupons** | Seller | Create coupon |
-| **08 Merchant — Orders & fulfilment** | Seller | List/get, start/complete fulfilment |
-| **09 Merchant — Returns** | Seller | Approve, reject, complete |
+| Folder | Token | Purpose |
+|--------|-------|---------|
+| **01 Health** | none / customer | Actuator health, dependency checks |
+| **02 Merchant - Catalogue** | `merchantToken` | Create category and product, patch product |
+| **03 Merchant - Coupons** | `merchantToken` | Create coupon |
+| **04 Customer - Catalogue** | `accessToken` | Categories, search, product detail |
+| **05 Customer - Cart & checkout** | `accessToken` | Cart CRUD; checkout returns `{ "orders": [...] }` |
+| **06 Customer - Orders & payment** | `accessToken` | Direct order, cursor list, get, pay, cancel |
+| **07 Merchant - Orders & fulfilment** | `merchantToken` | Cursor list, get, start/complete fulfilment |
+| **08 Customer - Returns** | `accessToken` | Request and list returns |
+| **09 Merchant - Returns** | `merchantToken` | Approve, reject, complete (refund + restock) |
 
-## Happy-path order
+## Happy path
 
-1. Identity: login → create org (merchant) → login again → set `accessToken`
-2. Wallet: deposit (if using wallet payments)
-3. **06** Create category → product (saves `categoryId`, `productId`)
-4. **07** Create coupon (optional)
-5. **02** Search / get product
-6. **03** Add to cart → **Checkout** (change `checkoutKey` each new run)
-7. **04** List/get/pay/cancel as needed
-8. **08** Merchant fulfilment
-9. **05** + **09** Returns flow
+1. **02** Create category, then product (saves `categoryId`, `productId`, `sellerId`).
+2. **03** Create coupon (optional, saves `couponCode`).
+3. **05** Add item, then Checkout (saves `orderId`).
+4. **06** Get / pay / cancel as needed.
+5. **07** Start and complete fulfilment.
+6. **08** Request return, then **09** approve and complete.
 
-## Variables (collection)
+## Variables
 
 | Variable | Set by |
 |----------|--------|
-| `accessToken` | You (from Identity) |
-| `categoryId` | Create category test script |
-| `productId` | Create product test script |
-| `orderId` | Checkout or create order test script |
-| `returnId` | Request return test script |
-| `orderKey` / `checkoutKey` | You — **must change** for each new idempotent create/checkout |
+| `baseUrl` | default `http://localhost:18083` |
+| `accessToken`, `merchantToken` | you |
+| `sellerId`, `categoryId`, `productId`, `couponCode`, `orderId`, `returnId` | test scripts |
+| `nextCursor` | "List orders" test script; enable the `cursor` query param to fetch the next page |
 
-## Marketplace rules (matches code)
+`Idempotency-Key` and `X-Correlation-Id` headers use `{{$guid}}`, so every send is a new request. To exercise a
+replay, replace the key with a fixed value and send twice.
 
-- Customers never send `organisationId` or `sellerId`.
-- Merchants never send seller id in body; JWT must include the seller org (`orgIds`).
-- Cart checkout creates **one order per seller** in the cart in a single HTTP call.
-- `paymentOutcome` in JSON applies only when the server uses **simulated** payment.
+## Rules (match the code)
 
-## Local profile
-
-If Commerce runs with `spring.profiles.active=local`, fixed test user/org may apply without a real JWT — see `commerce-service/README.md`. For integrated testing, always use a real `accessToken`.
+- Merchants never send a seller id in the body; it comes from the token's organisations.
+- Cart checkout creates **one order per seller** in a single call.
+- `paymentOutcome` (`APPROVED` / `DECLINED` / `UNCERTAIN`) is honoured only with `payment.provider=simulated`.
+- Errors are RFC 7807 `application/problem+json` with `code` and `correlationId`.

@@ -32,6 +32,6 @@ public record CommerceSecurityProperties(
 
     /** Fixed local principal; request bodies and unverified token claims cannot override it. */
     public AuthenticatedUser localUser() {
-        return new AuthenticatedUser(localUserId, "local-test@finflow.invalid", localOrganisationIds, List.of("commerce:read", "commerce:write"));
+        return new AuthenticatedUser(localUserId, "local-test@finflow.invalid", localOrganisationIds, List.of("commerce:read", "commerce:write", "commerce:merchant"));
     }
 }

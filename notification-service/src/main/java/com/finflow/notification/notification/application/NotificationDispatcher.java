@@ -1,21 +1,30 @@
 package com.finflow.notification.notification.application;
 
-import com.finflow.notification.notification.dto.NotificationResponse;
+import com.finflow.notification.common.CorrelationId;
+import com.finflow.notification.config.NotificationProperties;
+import com.finflow.notification.notification.channel.ChannelSender;
+import com.finflow.notification.notification.channel.DeliveryException;
+import com.finflow.notification.notification.domain.NotificationChannel;
 import com.finflow.notification.notification.domain.NotificationRecord;
-import com.finflow.notification.integration.event.CommerceDomainEvent;
-import com.finflow.notification.integration.mail.MailChannel;
+import com.finflow.notification.notification.domain.NotificationStatus;
 import com.finflow.notification.notification.persistence.NotificationRecordRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Turns commerce domain events into persisted + "sent" notifications.
- * Idempotent on (eventType, orderId) so Kafka redelivery is safe.
+ * Delivers PENDING/FAILED notifications: claim (optimistic lease) -> send outside any DB transaction ->
+ * mark SENT, or FAILED with exponential backoff, or DEAD after {@code max-delivery-attempts}.
  */
 @Service
 public class NotificationDispatcher {
@@ -23,69 +32,144 @@ public class NotificationDispatcher {
     private static final Logger log = LoggerFactory.getLogger(NotificationDispatcher.class);
 
     private final NotificationRecordRepository repository;
-    private final MailChannel mailChannel;
+    private final Map<NotificationChannel, ChannelSender> senders = new EnumMap<>(NotificationChannel.class);
+    private final NotificationProperties properties;
+    private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
-    public NotificationDispatcher(NotificationRecordRepository repository, MailChannel mailChannel) {
+    public NotificationDispatcher(
+            NotificationRecordRepository repository,
+            List<ChannelSender> channelSenders,
+            NotificationProperties properties,
+            TransactionTemplate transactionTemplate,
+            Clock clock
+    ) {
         this.repository = repository;
-        this.mailChannel = mailChannel;
+        for (ChannelSender sender : channelSenders) {
+            senders.put(sender.channel(), sender);
+        }
+        this.properties = properties;
+        this.transactionTemplate = transactionTemplate;
+        this.clock = clock;
     }
 
-    @Transactional
-    public NotificationResponse handle(CommerceDomainEvent event) {
-        String eventType = event.type().name();
-        if (repository.existsByEventTypeAndOrderId(eventType, event.orderId())) {
-            log.info("Skip duplicate notification eventType={} orderId={}", eventType, event.orderId());
-            return null;
-        }
-
-        String subject = subjectFor(event);
-        String body = bodyFor(event);
-        NotificationRecord record = new NotificationRecord(
-                event.customerUserId(),
-                event.orderId(),
-                event.orderNumber(),
-                eventType,
-                subject,
-                body
-        );
+    /** Never throws: delivery failures are recorded on the row, not propagated to the Kafka consumer. */
+    public void dispatchQuietly(Long notificationId) {
         try {
-            record = repository.saveAndFlush(record);
-        } catch (DataIntegrityViolationException ex) {
-            log.info("Concurrent duplicate notification eventType={} orderId={}", eventType, event.orderId());
+            attemptDelivery(notificationId);
+        } catch (RuntimeException ex) {
+            log.warn("Dispatch error notificationId={} error={}", notificationId, ex.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * One delivery attempt. Returns the resulting status, or {@code null} when the row was not deliverable
+     * or another dispatcher holds the claim.
+     */
+    public NotificationStatus attemptDelivery(Long notificationId) {
+        NotificationRecord claimed = claim(notificationId);
+        if (claimed == null) {
             return null;
         }
-        mailChannel.send(event.customerUserId(), subject, body);
-        return NotificationResponse.from(record);
+        String previousCorrelationId = CorrelationId.current();
+        if (claimed.getCorrelationId() != null) {
+            CorrelationId.put(claimed.getCorrelationId());
+        }
+        try {
+            ChannelSender sender = senders.get(claimed.getChannel());
+            if (sender == null) {
+                return recordFailure(notificationId, "No sender for channel " + claimed.getChannel());
+            }
+            sender.send(claimed);
+            return recordSuccess(notificationId);
+        } catch (DeliveryException ex) {
+            return recordFailure(notificationId, ex.getMessage());
+        } catch (RuntimeException ex) {
+            return recordFailure(notificationId, "Unexpected " + ex.getClass().getSimpleName());
+        } finally {
+            if (previousCorrelationId != null) {
+                CorrelationId.put(previousCorrelationId);
+            } else {
+                CorrelationId.clear();
+            }
+        }
     }
 
-    @Transactional(readOnly = true)
-    public List<NotificationResponse> listForUser(Long customerUserId) {
-        return repository.findByCustomerUserIdOrderByCreatedAtDesc(customerUserId).stream()
-                .map(NotificationResponse::from)
-                .toList();
+    /** Picks up due PENDING/FAILED rows (including ones whose post-commit dispatch never ran). */
+    public int retryDue() {
+        List<Long> due = repository.findDueIds(
+                EnumSet.of(NotificationStatus.PENDING, NotificationStatus.FAILED),
+                clock.instant(),
+                PageRequest.of(0, properties.getRetryBatchSize())
+        );
+        for (Long id : due) {
+            dispatchQuietly(id);
+        }
+        return due.size();
     }
 
-    private static String subjectFor(CommerceDomainEvent event) {
-        return switch (event.type()) {
-            case ORDER_PAID -> "Order paid: " + event.orderNumber();
-            case ORDER_CANCELLED -> "Order cancelled: " + event.orderNumber();
-            case ORDER_EXPIRED -> "Order expired: " + event.orderNumber();
-            case ORDER_FULFILLED -> "Order shipped: " + event.orderNumber();
-            case RETURN_COMPLETED -> "Return completed: " + event.orderNumber();
-        };
+    long backoffSeconds(int attemptNumber) {
+        long base = properties.getRetryBackoffSeconds();
+        int exponent = Math.min(Math.max(attemptNumber - 1, 0), 20);
+        long delay = base * (1L << exponent);
+        return Math.min(delay, properties.getMaxBackoffSeconds());
     }
 
-    private static String bodyFor(CommerceDomainEvent event) {
-        return switch (event.type()) {
-            case ORDER_PAID -> "We received payment of "
-                    + event.totalAmount() + " " + event.currencyCode()
-                    + " for order " + event.orderNumber() + ".";
-            case ORDER_CANCELLED -> "Your order " + event.orderNumber() + " was cancelled. Any debit will be refunded.";
-            case ORDER_EXPIRED -> "Payment window closed for order " + event.orderNumber()
-                    + ". Reserved stock was released — place a new order to try again.";
-            case ORDER_FULFILLED -> "Good news — order " + event.orderNumber() + " is on its way.";
-            case RETURN_COMPLETED -> "Your return for order " + event.orderNumber()
-                    + " is complete. Refund of " + event.totalAmount() + " " + event.currencyCode() + " is processed.";
-        };
+    private NotificationRecord claim(Long notificationId) {
+        try {
+            return transactionTemplate.execute(status -> {
+                NotificationRecord record = repository.findById(notificationId).orElse(null);
+                if (record == null || !record.isDeliverable()) {
+                    return null;
+                }
+                Instant now = clock.instant();
+                record.claim(now.plusSeconds(properties.getClaimLeaseSeconds()), now);
+                return repository.saveAndFlush(record);
+            });
+        } catch (ObjectOptimisticLockingFailureException ex) {
+            log.debug("Notification claimed by another dispatcher notificationId={}", notificationId);
+            return null;
+        }
+    }
+
+    private NotificationStatus recordSuccess(Long notificationId) {
+        return transactionTemplate.execute(status -> {
+            NotificationRecord record = repository.findById(notificationId).orElse(null);
+            if (record == null) {
+                return null;
+            }
+            if (record.isDeliverable()) {
+                record.markSent(clock.instant());
+                repository.save(record);
+                log.info("Notification SENT notificationId={} channel={} eventType={}",
+                        notificationId, record.getChannel(), record.getEventType());
+            }
+            return record.getStatus();
+        });
+    }
+
+    private NotificationStatus recordFailure(Long notificationId, String error) {
+        return transactionTemplate.execute(status -> {
+            NotificationRecord record = repository.findById(notificationId).orElse(null);
+            if (record == null) {
+                return null;
+            }
+            if (!record.isDeliverable()) {
+                return record.getStatus();
+            }
+            Instant now = clock.instant();
+            int attemptNumber = record.getAttempts() + 1;
+            record.markFailed(error, properties.getMaxDeliveryAttempts(),
+                    now.plusSeconds(backoffSeconds(attemptNumber)), now);
+            repository.save(record);
+            if (record.getStatus() == NotificationStatus.DEAD) {
+                log.warn("Notification DEAD notificationId={} channel={} attempts={} lastError={}",
+                        notificationId, record.getChannel(), record.getAttempts(), error);
+            } else {
+                log.warn("Notification FAILED notificationId={} channel={} attempts={} nextAttemptAt={} error={}",
+                        notificationId, record.getChannel(), record.getAttempts(), record.getNextAttemptAt(), error);
+            }
+            return record.getStatus();
+        });
     }
 }

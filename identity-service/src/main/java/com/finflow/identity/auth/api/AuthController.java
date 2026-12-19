@@ -44,7 +44,7 @@ public class AuthController {
     @PostMapping("/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
     public RegisterResponse register(@Valid @RequestBody RegisterRequest request) {
-        return authService.register(request.email(), request.password());
+        return authService.register(request.email(), request.password(), request.fullName());
     }
 
     /** Confirm email using token from register (or resend-verification). */

@@ -2,7 +2,7 @@ package com.finflow.identity.organization.audit.dto;
 
 import java.time.Instant;
 
-/** One audit row for org compliance views. */
+/** One audit row for org compliance and admin audit views. */
 public record AuditLogResponse(
         Long auditId,
         Long actorUserId,
@@ -11,6 +11,8 @@ public record AuditLogResponse(
         String resourceType,
         String resourceId,
         String details,
-        Instant createdAt
+        Instant createdAt,
+        String result,
+        String correlationId
 ) {
 }

@@ -138,9 +138,9 @@ class JwtServiceTest {
     void createAccessTokenRejectsNonPositiveUserId() {
         JwtService jwt = service(directory.resolve("userid.pk8"), true);
         assertThrows(IllegalArgumentException.class,
-                () -> jwt.createAccessToken(null, "user@finflow.test", List.of(), List.of()));
+                () -> jwt.createAccessToken(new AccessTokenClaims(null, "user@finflow.test", List.of(), List.of(), List.of(), null)));
         assertThrows(IllegalArgumentException.class,
-                () -> jwt.createAccessToken(0L, "user@finflow.test", List.of(), List.of()));
+                () -> jwt.createAccessToken(new AccessTokenClaims(0L, "user@finflow.test", List.of(), List.of(), List.of(), null)));
     }
 
     @Test
@@ -204,7 +204,8 @@ class JwtServiceTest {
     }
 
     private static String token(JwtService service) {
-        return service.createAccessToken(42L, "restart@finflow.test", List.of(7L), List.of("wallet:read"));
+        return service.createAccessToken(new AccessTokenClaims(42L, "restart@finflow.test", List.of("CUSTOMER"),
+                List.of("wallet:read"), List.of(7L), "ACTIVE"));
     }
 
     private void runProcess(String mode, Path keyFile, Path tokenFile) throws Exception {

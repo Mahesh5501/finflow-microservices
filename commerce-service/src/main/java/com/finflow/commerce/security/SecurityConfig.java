@@ -1,11 +1,13 @@
-
 package com.finflow.commerce.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finflow.commerce.exception.Problems;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -14,20 +16,35 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Defines Spring Security configuration for Commerce Service.
- *
- * Configures stateless JWT-based authentication and permission-based authorisation.
- * Normal startup uses verified JWTs. Explicit guarded local mode supplies a fixed principal through the same filter; permissions and ownership checks still run.
+ * Stateless JWT (identity JWKS) security with permission-based authorisation (blueprint section 3):
+ * <ul>
+ *   <li>{@code /api/v1/merchant/**}: {@code commerce:merchant} (org membership is still checked in services)</li>
+ *   <li>other {@code /api/v1/**}: GET needs {@code commerce:read}, mutations need {@code commerce:write}</li>
+ *   <li>{@code admin:all} satisfies every rule; services also skip seller-scope checks for it</li>
+ * </ul>
+ * Guarded local mode supplies a fixed principal through the same filter; permissions and ownership still run.
  */
 @Configuration
 @EnableWebSecurity
 @EnableConfigurationProperties(CommerceSecurityProperties.class)
 public class SecurityConfig {
 
+    static final String READ = "commerce:read";
+    static final String WRITE = "commerce:write";
+    static final String MERCHANT = "commerce:merchant";
+    static final String ADMIN = CallerContext.ADMIN_ALL;
+
+    private final JwtAuthFilter jwtAuthFilter;
+    private final ObjectMapper objectMapper;
+
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, ObjectMapper objectMapper) {
+        this.jwtAuthFilter = jwtAuthFilter;
+        this.objectMapper = objectMapper;
+    }
+
     /**
-     * The security chain owns this filter's order and SecurityContext lifecycle.
-     * Disable its separate servlet registration so the component does not also run outside the chain.
-     * This matters when local authentication supplies the principal before the existing permission/ownership checks execute.
+     * The security chain owns this filter's order and SecurityContext lifecycle; disable its separate servlet
+     * registration so it does not also run outside the chain.
      */
     @Bean
     FilterRegistrationBean<JwtAuthFilter> jwtFilterRegistration(JwtAuthFilter filter) {
@@ -36,67 +53,38 @@ public class SecurityConfig {
         return registration;
     }
 
-    /**
-     * Custom filter that extracts and verifies JWT access tokens.
-     * @return the JwtAuthFilter.
-     */
-    private final JwtAuthFilter jwtAuthFilter;
-
-    /**
-     * Constructor injection of the JWT filter.
-     * @param jwtAuthFilter the JwtAuthFilter.
-     */
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter) {
-        this.jwtAuthFilter = jwtAuthFilter;
-    }
-
-    /**
-     * Creates the security filter chain.
-     *
-     * @param http the HttpSecurity.
-     * @return the SecurityFilterChain.
-     * @throws Exception if an exception occurs.
-     * This method defines which requests are public, which permissions are required, and how security failures should be returned to API clients.
-     */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-
         http
-                .csrf(csrf -> csrf.disable()) // This application uses stateless Bearer-token authentication rather than browser-managed session cookies.
-                .cors(Customizer.withDefaults()) //Enable CORS using Spring's configured defaults. Actual allowed origins/methods depend on CORS configuration.
-                .httpBasic(basic -> basic.disable()) //Disable HTTP Basic authentication.
-                .formLogin(form -> form.disable()) //Disable form-based login.
-                // Do not create or use an HTTP session for authentication. Each request must carry its own access token.
+                .csrf(csrf -> csrf.disable())
+                .cors(Customizer.withDefaults())
+                .httpBasic(basic -> basic.disable())
+                .formLogin(form -> form.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // Define authorisation rules for incoming requests.
-                .authorizeHttpRequests(auth ->
-                        auth.requestMatchers("/actuator/health", "/actuator/info").permitAll() //Health and application-info endpoints are public.
-                        .requestMatchers(HttpMethod.GET, "/api/v1/**").hasAuthority("commerce:read") //GET API requests require read permission.
-                        .requestMatchers(HttpMethod.POST, "/api/v1/**").hasAuthority("commerce:write") //POST API requests require write permission.
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/**").hasAuthority("commerce:write") //PUT API requests require write permission.
-                        .requestMatchers(HttpMethod.PATCH, "/api/v1/**").hasAuthority("commerce:write") //PATCH API requests require write permission.
-                        .requestMatchers(HttpMethod.DELETE, "/api/v1/**").hasAuthority("commerce:write") //DELETE API requests require write permission.
-                        .anyRequest().authenticated() //Any request not matched above must still be authenticated.
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
+                                "/actuator/prometheus").permitAll()
+                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**")
+                        .permitAll()
+                        .requestMatchers("/actuator/**").hasAuthority(ADMIN)
+                        .requestMatchers("/api/v1/merchant/**").hasAnyAuthority(MERCHANT, ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/**").hasAnyAuthority(READ, ADMIN)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/**").hasAnyAuthority(WRITE, ADMIN)
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/**").hasAnyAuthority(WRITE, ADMIN)
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/**").hasAnyAuthority(WRITE, ADMIN)
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/**").hasAnyAuthority(WRITE, ADMIN)
+                        .anyRequest().authenticated()
                 )
-                // Configure responses for authentication and authorisation failures.
                 .exceptionHandling(ex -> ex
-                        // Authentication entry point: used when the caller is not authenticated.
-                        .authenticationEntryPoint((request, response, authException) -> {
-                                    response.setStatus(401);
-                                    response.setContentType("application/json");
-                                    response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"Valid Bearer access token required\"}");
-                                }
-                        )
-                        // Access denied handler: used when the caller is authenticated
-                        .accessDeniedHandler((request, response, accessDeniedException) -> {
-                                    response.setStatus(403);
-                                    response.setContentType("application/json");
-                                    response.getWriter().write("{\"code\":\"FORBIDDEN\",\"message\":\"Missing required permission\"}");
-                                }
-                        )
+                        .authenticationEntryPoint((request, response, authException) ->
+                                Problems.write(objectMapper, response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                                        "Valid Bearer access token required", request.getRequestURI()))
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                Problems.write(objectMapper, response, HttpStatus.FORBIDDEN, "FORBIDDEN",
+                                        "Missing required permission", request.getRequestURI()))
                 )
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class); // Insert the custom JWT filter before Spring's UsernamePasswordAuthenticationFilter.
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
-        return http.build(); // Build and return the configured security filter chain.
+        return http.build();
     }
 }

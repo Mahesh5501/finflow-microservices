@@ -2,7 +2,6 @@ package com.finflow.commerce.order.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
-import lombok.Getter;
 
 /**
  * Order domain value persisted inside CommerceOrder and constructed from
@@ -12,7 +11,6 @@ import lombok.Getter;
  * managed reusable addresses, but an order needs its historical delivery snapshot.
  * DTO validation runs before HTTP delegation; the protected constructor is for JPA.
  */
-@Getter
 @Embeddable
 public class ShippingAddress {
 
@@ -59,5 +57,29 @@ public class ShippingAddress {
         this.state = state;
         this.postalCode = postalCode;
         this.country = country == null ? null : country.trim().toUpperCase();
+    }
+
+    public String getLine1() {
+        return line1;
+    }
+
+    public String getLine2() {
+        return line2;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public String getState() {
+        return state;
+    }
+
+    public String getPostalCode() {
+        return postalCode;
+    }
+
+    public String getCountry() {
+        return country;
     }
 }
