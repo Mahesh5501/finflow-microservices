@@ -1,8 +1,23 @@
 # FinFlow project status
 
-Last assessed: **2026-12-20 (Asia/Calcutta)**; chat service and streaming service.
+Last assessed: **2026-12-20 (Asia/Calcutta)**; chat and video now feed the inbox.
 
-## Latest progress checkpoint - 2026-12-20 (Chat and streaming)
+## Latest progress checkpoint - 2026-12-20 (Inbox links)
+
+- **Wired:** a chat message publishes `chat.message.received` on `chat.messages` for each other member. The first time a video is published, streaming publishes `stream.video.published` on `stream.events` for the owner. Notification already consumes those topics and now has inbox templates for both. The live chat socket is unchanged. Bank load/unload and shop checkout were already linked and were not rewritten.
+- **Compose:** streaming sets `STREAM_KAFKA_ENABLED=true`. `run-service.sh` does the same on the host.
+- **Tests (Java 21, `-s refactored-code/maven-settings.xml`):** chat `ChatEventPublisherTest` and `ChatFlowTest` — 2 tests, 0 failures. Streaming `VideoEventPublisherTest` and `StreamFlowTest` — 2 tests, 0 failures. Notification `TemplateRegistryTest` — 11 tests, 0 failures. Full Docker stack was not started.
+- **Not done:** services were not merged into one process. A full Docker boot was not run.
+
+## Previous checkpoint - 2026-12-20 (System map)
+
+- **Decision:** keep all nine running services. One login (identity) and one door (gateway) already join bank, shop, chat, and watch. Wallet and the bank ledger stay two balances. Credit posts onto the bank ledger. Chat and streaming stay apart from commerce.
+- **Docs:** `support/docs/architecture/SYSTEM_MAP.md`. Catalog, root README, architecture pointer, and decisions point at that map. The older HLD still describes the bank and shop in detail.
+- **Left unused:** Kafka topic `stream.events` is created and nothing publishes it. Not removed in this pass.
+- **Tests:** not run. This pass changed documentation only.
+- **Next:** only if asked, drop the unused topic, or add a path that moves bank money into the shop wallet. That transfer does not exist today.
+
+## Previous checkpoint - 2026-12-20 (Chat and streaming)
 
 - **Chat:** `chat-service` on port 18087, schema `chat`. Direct conversations, message history, read position, WebSocket `/ws/chat`, memory or Redis presence, optional Kafka topic `chat.messages`.
 - **Streaming:** `streaming-service` on port 18088, schema `stream`. Upload, publish, catalogue search and playback. Bytes go to a local directory or MinIO (`STREAM_STORAGE=minio`).

@@ -51,6 +51,7 @@ export STREAM_STORAGE_DIR="${STREAM_STORAGE_DIR:-$ROOT/.data/stream-objects}"
 if [[ "$SERVICE" == "streaming-service" ]]; then
   export STREAM_STORAGE="${STREAM_STORAGE:-local}"
   export MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://localhost:9000}"
+  export STREAM_KAFKA_ENABLED="${STREAM_KAFKA_ENABLED:-true}"
 fi
 if [[ "$SERVICE" == "chat-service" ]]; then
   export CHAT_PRESENCE="${CHAT_PRESENCE:-redis}"

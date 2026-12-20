@@ -7,6 +7,8 @@ import com.finflow.streaming.video.persistence.VideoRepository;
 import com.finflow.streaming.video.storage.ObjectStore;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Clock;
@@ -20,11 +22,13 @@ public class VideoService {
 
     private final VideoRepository videos;
     private final ObjectStore objects;
+    private final VideoEventPublisher events;
     private final Clock clock;
 
-    public VideoService(VideoRepository videos, ObjectStore objects, Clock clock) {
+    public VideoService(VideoRepository videos, ObjectStore objects, VideoEventPublisher events, Clock clock) {
         this.videos = videos;
         this.objects = objects;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -59,7 +63,11 @@ public class VideoService {
     public VideoResponse publish(AuthenticatedUser caller, Long videoId) {
         require(caller, "stream:write");
         Video video = owned(caller, videoId);
-        video.publish(clock.instant());
+        boolean firstPublish = video.publish(clock.instant());
+        if (firstPublish) {
+            Video published = video;
+            afterCommit(() -> events.published(published));
+        }
         return VideoResponse.from(video);
     }
 
@@ -122,6 +130,19 @@ public class VideoService {
         if (!caller.has(permission)) {
             throw ApiException.notFound("VIDEO_NOT_FOUND", "Video not found");
         }
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     public record Playback(String contentType, String title, byte[] bytes, long viewCount) {

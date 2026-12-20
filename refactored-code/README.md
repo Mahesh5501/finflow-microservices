@@ -1,6 +1,6 @@
 # FinFlow microservices
 
-FinFlow uses Java 21, Spring Boot, Maven and a shared local Compose stack. Seven platform services are independent Maven projects. Shared correlation-id and money rules live in `finflow-common`. Install that library once before building a service:
+FinFlow uses Java 21, Spring Boot, Maven and a shared local Compose stack. Nine services are independent Maven projects. Shared correlation-id and money rules live in `finflow-common`. Install that library once before building a service that depends on it:
 
 ```bash
 cd finflow-common && mvn -B -DskipTests install
@@ -43,17 +43,24 @@ Allowed names: `api-gateway`, `identity-service`, `wallet-service`, `commerce-se
 
 The scripts create the ignored `.env` file. Local ports are MySQL 3307, Redis 6379, Kafka 9092, and Mailpit 8025.
 
-## Two systems
+## One system, four products
 
-The bank and the shop are separate. Money in the shop comes from the wallet. Money in the bank is the ledger in `banking-service`. Card and loan movements settle on that ledger. Deposits, external transfers, the credit bureau, and the card network are simulated. No real payment rail is called.
+Everyone uses the same login. The gateway is the only door. The map is [support/docs/architecture/SYSTEM_MAP.md](support/docs/architecture/SYSTEM_MAP.md).
 
-| System | Command | What starts |
+| Product | Services | Money |
 |---|---|---|
-| Bank | `./scripts/run-bank.sh` | Gateway, identity, wallet, notifications, banking, credit |
-| Shop | `./scripts/run-commerce.sh` | Gateway, identity, wallet, notifications, commerce |
-| Both | `./scripts/run-all.sh` | Bank and shop |
+| Bank | Banking and credit | Bank ledger. Cards and loans post onto it |
+| Shop | Commerce and wallet | Wallet. Checkout does not spend the savings account |
+| Chat | Chat | None |
+| Watch | Streaming | None. Video bytes go to MinIO |
 
-Bank journey: register, verify, log in, open a savings account, deposit or transfer, read the statement, then apply for a card or a loan. Shop journey: the same login, then catalogue, cart, and checkout against the wallet.
+Deposits, external transfers, the credit bureau, and the card network are simulated. No real payment rail is called. The inbox is notification-service. It is not a separate product.
+
+| Command | What starts |
+|---|---|
+| `./scripts/run-bank.sh` | Gateway, identity, wallet, notifications, banking, credit |
+| `./scripts/run-commerce.sh` | Gateway, identity, wallet, notifications, commerce |
+| `./scripts/run-all.sh` | All nine services, including chat, streaming, and MinIO |
 
 ## Run all services together
 
@@ -73,5 +80,5 @@ Each service has its own collection under `<service>/postman`. The combined coll
 |---|---|
 | How do I start a service? | This file, then that service's `README.md` |
 | What does this service own? | `<service>/README.md` |
-| How do the services fit together? | [support/docs/SERVICE_CATALOG.md](support/docs/SERVICE_CATALOG.md) |
+| How do the services fit together? | [support/docs/architecture/SYSTEM_MAP.md](support/docs/architecture/SYSTEM_MAP.md), then [support/docs/SERVICE_CATALOG.md](support/docs/SERVICE_CATALOG.md) |
 | Where is everything else? | [support/README.md](support/README.md) |

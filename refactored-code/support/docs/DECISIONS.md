@@ -2,6 +2,17 @@
 
 Assessment date: 2026-11-07. These are observations of code/configuration, **not newly approved architecture decisions**. Where intent cannot be established, it is explicitly unknown. Broader target-design proposals remain in 02-hld, 03-lld and SystemDesign.
 
+## 2026-12-20 — keep nine services
+
+The platform is one login and four products (bank, shop, chat, watch). No running service was merged or removed.
+
+| Decision | Evidence | Reason |
+|---|---|---|
+| Keep wallet separate from the bank ledger | Commerce charges the wallet by order id. Banking posts deposits and transfers on its own ledger | One person has two balances. Mixing them would let a shop checkout lock the savings book |
+| Keep credit separate from banking | Credit sends `banking.commands`. Banking owns the ledger | Card billing and loan repayment are a product on top of the ledger, not another copy of it |
+| Keep chat and streaming separate from each other and from commerce | Chat owns a socket and the `chat` schema. Streaming owns catalogue rows and object bytes | A video upload and a conversation do not belong in the order transaction |
+| Leave `stream.events` unused | Compose creates the topic. Streaming does not publish it | The topic is spare. The service is not |
+
 ## Decisions evident in the implementation
 
 | Decision | Evidence | Established reason / consequence |

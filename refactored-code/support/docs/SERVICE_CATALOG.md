@@ -1,6 +1,6 @@
 # FinFlow service catalog
 
-Seven independent Maven applications use Java 21 and Spring Boot 3.5.6. They run in the Compose apps profile and on the host JVM. `finflow-common` is a shared library (`com.finflow:finflow-common:1.0.0`), not a service. Credit cards and loans belong to credit-service.
+Nine independent Maven applications use Java 21 and Spring Boot 3.5.6. They run in the Compose apps profile and on the host JVM. `finflow-common` is a shared library (`com.finflow:finflow-common:1.0.0`), not a service. Credit cards and loans belong to credit-service. The plain-language map is [architecture/SYSTEM_MAP.md](architecture/SYSTEM_MAP.md).
 
 | Service / port | Ownership | Distinct technologies | Entry point under src/main/java |
 |---|---|---|---|
@@ -11,6 +11,8 @@ Seven independent Maven applications use Java 21 and Spring Boot 3.5.6. They run
 | notification-service / 18084 | Customer inbox, delivery lifecycle (PENDING/SENT/FAILED/DEAD), mark-read, commerce-event dedupe | MVC, Security, JPA/MySQL, JJWT, optional Kafka consumer, scheduled retry; mail channel is a pluggable stub | com.finflow.notification.NotificationServiceApplication |
 | banking-service / 18085 | Customer bank accounts, double-entry ledger, statements, transfers and holds | MVC, Security, JPA/MySQL, Flyway, Kafka outbox and inbox | com.finflow.banking.BankingServiceApplication |
 | credit-service / 18086 | Credit cards, billing, disputes, loans and repayment | MVC, Security, JPA/MySQL, Flyway, Kafka outbox and inbox | com.finflow.credit.CreditServiceApplication |
+| chat-service / 18087 | Direct conversations, history, read position, live delivery, presence | MVC, WebSocket, Security, JPA/MySQL, Flyway, optional Kafka, optional Lettuce presence | com.finflow.chat.ChatServiceApplication |
+| streaming-service / 18088 | Video catalogue, publish, playback. File bytes in a directory or MinIO | MVC, Security, JPA/MySQL, Flyway, MinIO client when storage is minio | com.finflow.streaming.StreamingServiceApplication |
 
 Business services also use Jakarta Validation, Actuator and H2 tests. Gateway has no database; business schemas belong exclusively to their service. Notification's old notificationservice package is a deprecated placeholder, not another application.
 

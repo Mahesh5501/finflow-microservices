@@ -1,6 +1,6 @@
 # Actual FinFlow architecture
 
-The original core-service assessment was recorded on 2026-11-07. For the current ports and runtime boundaries, use the [service catalog](SERVICE_CATALOG.md) and [service dependencies](SERVICE_DEPENDENCIES.md). The [platform HLD](architecture/HLD.md) covers the combined platform.
+The original core-service assessment was recorded on 2026-11-07. For the current ports and runtime boundaries, use the [service catalog](SERVICE_CATALOG.md) and [service dependencies](SERVICE_DEPENDENCIES.md). The short map of all nine services is [architecture/SYSTEM_MAP.md](architecture/SYSTEM_MAP.md). The [platform HLD](architecture/HLD.md) covers the bank and shop in more detail. Diagrams below this line still describe that earlier core.
 
 ## Repository and technology
 

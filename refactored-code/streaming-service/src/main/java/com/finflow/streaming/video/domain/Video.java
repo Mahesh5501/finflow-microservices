@@ -72,12 +72,14 @@ public class Video {
         this.createdAt = now.truncatedTo(ChronoUnit.MILLIS);
     }
 
-    public void publish(Instant now) {
+    /** @return false when the video was already published */
+    public boolean publish(Instant now) {
         if (status == Status.PUBLISHED) {
-            return;
+            return false;
         }
         this.status = Status.PUBLISHED;
         this.publishedAt = now.truncatedTo(ChronoUnit.MILLIS);
+        return true;
     }
 
     public void countView() {

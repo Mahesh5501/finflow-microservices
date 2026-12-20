@@ -382,6 +382,7 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
       MINIO_BUCKET: finflow-videos
+      STREAM_KAFKA_ENABLED: "true"
     depends_on:
       <<: *app-deps
       minio:

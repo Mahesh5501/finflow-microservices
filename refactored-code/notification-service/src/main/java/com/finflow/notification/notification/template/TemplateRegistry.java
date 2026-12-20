@@ -40,6 +40,7 @@ public class TemplateRegistry {
         registerCredit();
         registerWallet();
         registerCommerce();
+        registerChatAndVideo();
     }
 
     public Optional<NotificationTemplate> find(String eventType, int version) {
@@ -241,6 +242,15 @@ public class TemplateRegistry {
         customer("commerce.return.approved", ORDER, EMAIL_IN_APP,
                 "Return approved for order {{orderNumber|}}",
                 "Your return request {{returnId|}} for order {{orderNumber|}} has been approved.");
+    }
+
+    private void registerChatAndVideo() {
+        customer("chat.message.received", ACCOUNT, Set.of(IN_APP),
+                "New message",
+                "{{body}}");
+        customer("stream.video.published", ACCOUNT, Set.of(IN_APP),
+                "Your video is live",
+                "\"{{title}}\" is now in the catalogue.");
     }
 
     private void customer(

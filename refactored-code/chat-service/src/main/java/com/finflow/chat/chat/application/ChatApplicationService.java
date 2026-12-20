@@ -140,7 +140,7 @@ public class ChatApplicationService {
         } catch (Exception ignored) {
             // History remains available over REST if a socket write fails.
         }
-        publisher.publish(view);
+        publisher.publish(view, recipients);
     }
 
     private Conversation createDirect(String key, long left, long right) {

@@ -27,7 +27,8 @@ class TemplateRegistryTest {
             "wallet.refund.completed", "wallet.frozen", "wallet.unfrozen", "wallet.bank-load.completed",
             "wallet.bank-load.failed", "wallet.bank-unload.completed", "wallet.bank-unload.failed",
             "commerce.order.placed", "commerce.order.paid", "commerce.order.cancelled",
-            "commerce.order.refunded", "commerce.return.approved"
+            "commerce.order.refunded", "commerce.return.approved",
+            "chat.message.received", "stream.video.published"
     );
 
     private final TemplateRegistry registry = new TemplateRegistry();
