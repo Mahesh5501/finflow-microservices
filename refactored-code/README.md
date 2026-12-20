@@ -22,6 +22,7 @@ Each service folder is one deployable application: `pom.xml`, `Dockerfile`, `src
 | `chat-service` | Direct chat and live delivery. Port 18087 |
 | `streaming-service` | Video catalogue and playback. Port 18088 |
 | `finflow-common` | Shared library. Not a running service |
+| `web-app` | React web app for every product. Dev port 5173, talks only to the gateway |
 | `infra` | MySQL init, Kafka topics, Prometheus, Grafana |
 | `scripts` | Start infrastructure or one service |
 | `docker-compose.yml` | All nine services together |
@@ -69,6 +70,15 @@ Deposits, external transfers, the credit bureau, and the card network are simula
 ```
 
 Or `docker compose --profile apps up -d --build`. The gateway is `http://localhost:18080`. Direct service ports are in the table above.
+
+On a laptop that cannot build nine images, run the services as small JVMs on the host instead. This builds the jars, starts the infrastructure, and waits until every service is healthy. Logs go to `.data/logs`.
+
+```bash
+./scripts/run-local-stack.sh          # add --skip-build after the first run; --stop to stop
+cd web-app && npm install && npm run dev   # http://localhost:5173
+```
+
+See [web-app/README.md](web-app/README.md) for the screens and the browser test.
 
 ## Test the APIs
 

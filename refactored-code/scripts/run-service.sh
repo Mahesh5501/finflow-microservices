@@ -66,4 +66,11 @@ fi
 
 echo "Starting $SERVICE (Java=$(java -version 2>&1 | head -1))"
 cd "$ROOT/$SERVICE"
+# FINFLOW_RUN_MODE=jar runs the packaged jar (mvn package first): one JVM per service instead of two.
+if [[ "${FINFLOW_RUN_MODE:-maven}" == "jar" ]]; then
+  JAR="$(ls target/*.jar 2>/dev/null | grep -v -- '-plain\.jar$' | head -1)"
+  [[ -n "$JAR" ]] || { echo "No jar in $SERVICE/target; run mvn package first."; exit 1; }
+  # shellcheck disable=SC2086
+  exec java ${SERVICE_JAVA_OPTS:-} -jar "$JAR"
+fi
 exec mvn -q -s "$ROOT/maven-settings.xml" spring-boot:run

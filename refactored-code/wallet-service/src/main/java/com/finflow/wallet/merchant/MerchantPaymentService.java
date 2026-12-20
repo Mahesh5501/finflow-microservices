@@ -89,6 +89,7 @@ public class MerchantPaymentService {
         outbox.walletEvent(EventTypes.WALLET_PAYMENT_CAPTURED, wallet.getId(), wallet.getUserId(), WalletService.payload(
                 "paymentId", payment.getId(),
                 "orderId", payment.getOrderId(),
+                "reference", "order-" + payment.getOrderId(),
                 "walletId", wallet.getId(),
                 "merchantOrgId", payment.getMerchantOrgId(),
                 "journalId", posted.journalId(),

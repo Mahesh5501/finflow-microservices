@@ -228,10 +228,10 @@ public class TemplateRegistry {
     private void registerCommerce() {
         customer("commerce.order.placed", ORDER, EMAIL_IN_APP,
                 "Order placed: {{orderNumber|your order}}",
-                "Your order {{orderNumber|}} for {{currency|INR}} {{totalAmount|-}} has been placed.");
+                "Your order {{orderNumber|}} for {{currency|INR}} {{amount|-}} has been placed.");
         customer("commerce.order.paid", ORDER, EMAIL_IN_APP,
                 "Payment received for order {{orderNumber|}}",
-                "We received payment of {{currency|INR}} {{totalAmount|-}} for order {{orderNumber|}}.");
+                "We received payment of {{currency|INR}} {{amount|-}} for order {{orderNumber|}}.");
         customer("commerce.order.cancelled", ORDER, EMAIL_IN_APP,
                 "Order cancelled: {{orderNumber|your order}}",
                 "Your order {{orderNumber|}} was cancelled. Any payment taken will be refunded to your wallet.");

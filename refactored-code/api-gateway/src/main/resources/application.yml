@@ -49,6 +49,12 @@ x-shared-filters: &getRetry
       # Example: 50ms -> 100ms -> 200ms.
       factor: 2
 
+# Request bodies above 1 MB are rejected with HTTP 413. Video upload has its own larger limit.
+x-small-body: &smallBody
+  name: RequestSize
+  args:
+    maxSize: 1MB
+
 
 # ============================================================
 # 2. COMMON GATEWAY CONFIGURATION
@@ -73,12 +79,7 @@ spring.cloud.gateway.server.webflux:
     # Internal service-to-service credentials must never be accepted from the internet.
     - RemoveRequestHeader=X-Internal-Token
 
-    # Limits the size of incoming request bodies.
-    - name: RequestSize
-      args:
-        # Maximum accepted request body size.
-        # Requests larger than 1 MB are rejected with HTTP 413.
-        maxSize: 1MB
+    # Request body limits are per route (see &smallBody); streaming accepts a 20 MB clip.
 
     # Applies Redis-backed token-bucket rate limiting.
     - name: RequestRateLimiter
@@ -140,6 +141,7 @@ spring.cloud.gateway.server.webflux:
           args:
             name: walletCb
             fallbackUri: forward:/fallback/wallet
+        - *smallBody
         - *getRetry
 
     # Identity: auth, tokens, JWKS, customer profile, KYC, roles, orgs.
@@ -152,6 +154,7 @@ spring.cloud.gateway.server.webflux:
           args:
             name: identityCb
             fallbackUri: forward:/fallback/identity
+        - *smallBody
         - *getRetry
 
     # Core banking: accounts, double-entry ledger, transfers, statements.
@@ -164,6 +167,7 @@ spring.cloud.gateway.server.webflux:
           args:
             name: bankingCb
             fallbackUri: forward:/fallback/banking
+        - *smallBody
         - *getRetry
 
     # Credit: credit cards, billing, disputes, loans.
@@ -176,6 +180,7 @@ spring.cloud.gateway.server.webflux:
           args:
             name: creditCb
             fallbackUri: forward:/fallback/credit
+        - *smallBody
         - *getRetry
 
     # Notifications: in-app inbox, preferences, admin retry.
@@ -188,6 +193,7 @@ spring.cloud.gateway.server.webflux:
           args:
             name: notificationCb
             fallbackUri: forward:/fallback/notification
+        - *smallBody
         - *getRetry
 
     # Chat: direct conversations. The socket is a separate route so a breaker does not wrap the upgrade.
@@ -200,11 +206,14 @@ spring.cloud.gateway.server.webflux:
           args:
             name: chatCb
             fallbackUri: forward:/fallback/chat
+        - *smallBody
 
     - id: chat-ws
       uri: ${chat.uri}
       predicates:
         - Path=/ws/chat/**
+      filters:
+        - *smallBody
 
     # Streaming: video catalogue and playback. No GET retry, so a failed play is not counted twice.
     - id: streaming
@@ -216,6 +225,9 @@ spring.cloud.gateway.server.webflux:
           args:
             name: streamingCb
             fallbackUri: forward:/fallback/streaming
+        - name: RequestSize
+          args:
+            maxSize: 21MB
 
     # Commerce: catalogue, cart, coupons, orders, returns (broad prefixes last).
     - id: commerce
@@ -227,6 +239,7 @@ spring.cloud.gateway.server.webflux:
           args:
             name: commerceCb
             fallbackUri: forward:/fallback/commerce
+        - *smallBody
         - *getRetry
 
 

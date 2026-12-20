@@ -55,7 +55,10 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password"
-                        ).permitAll()                        .pathMatchers("/api/v1/**").authenticated()  // All other API endpoints require authentication.
+                        ).permitAll()
+                        // Browsers cannot set Authorization on a WebSocket. chat-service checks the access_token query value.
+                        .pathMatchers(HttpMethod.GET, "/ws/chat", "/ws/chat/**").permitAll()
+                        .pathMatchers("/api/v1/**").authenticated()  // All other API endpoints require authentication.
                         .pathMatchers("/actuator/**").denyAll() // Other actuator endpoints are not publicly accessible.
                         .anyExchange().denyAll()) // Deny every route not explicitly covered above.
                 .oauth2ResourceServer(oauth2 -> oauth2

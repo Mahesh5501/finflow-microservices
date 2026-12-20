@@ -1,0 +1,43 @@
+# FinFlow web app
+
+React (Vite + TypeScript) front end for every FinFlow product. The browser talks only to this origin. The dev server forwards `/api` and `/ws` to the API gateway (`GATEWAY_URL`, default `http://localhost:18080`), so no CORS setup is needed.
+
+## Run
+
+```bash
+../scripts/run-local-stack.sh   # or the Compose stack; the gateway must be on :18080
+npm install
+npm run dev                     # http://localhost:5173
+```
+
+`npm run build` type-checks and writes `dist/`.
+
+## Screens
+
+| Page | Services behind it |
+|---|---|
+| Register, sign in | identity (the verification token is applied automatically while mail is disabled) |
+| Profile & KYC | identity: profile, KYC submission, document upload |
+| Staff | identity: KYC review queue (needs `kyc:review`, e.g. the bootstrap employee in `../.env`) |
+| Bank | banking: open account, deposit/withdraw, transfer, payees, statement |
+| Wallet | wallet: top-up, send to a user, bank load/unload (Kafka saga with banking), history |
+| Shop, Orders | commerce: search, cart, checkout paid from the wallet, tracking |
+| Sell | identity (create shop = organisation) and commerce merchant APIs |
+| Cards & loans | credit: card application, loan quote and application |
+| Chat | chat: REST plus the `/ws/chat` socket (token in `access_token`) |
+| Videos | streaming: upload, publish, search, playback |
+| Inbox | notification: events from every service |
+
+Opening a bank account needs KYC approved by staff, then "Refresh session" so the new status is in the token. Selling needs a shop; the merchant permission arrives with the refreshed token.
+
+## Test
+
+With the backend and `npm run dev` running:
+
+```bash
+node e2e/api-smoke.mjs                       # 23 API checks through the proxy
+npx playwright install chromium              # once
+npm run test:e2e                             # full journey: customer, seller and staff
+```
+
+The journey registers two new users per run. Identity allows 10 registrations per 10 minutes from one IP.

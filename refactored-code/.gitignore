@@ -21,6 +21,8 @@ Thumbs.db
 # Tooling / local indexes
 .codegraph/
 *.log
+# Host-run data: service logs, uploaded documents and video objects
+.data/
 **/__pycache__/
 *.pyc
 

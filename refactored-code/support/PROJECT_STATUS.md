@@ -1,8 +1,17 @@
 # FinFlow project status
 
-Last assessed: **2026-12-20 (Asia/Calcutta)**; chat and video now feed the inbox.
+Last assessed: **2026-12-20 (Asia/Calcutta)**; React web app added and tested end to end against all nine services.
 
-## Latest progress checkpoint - 2026-12-20 (Inbox links)
+## Latest progress checkpoint - 2026-12-20 (Web app)
+
+- **Added `web-app`:** Vite + React + TypeScript. Screens: register/verify/sign in, profile and KYC with document upload, staff KYC queue, bank (open account, deposit/withdraw, transfer, payees, statement), wallet (top-up, bank load/unload saga, send to user, history), shop (search, cart, checkout from wallet), orders (tracking, pay, cancel), sell (create shop, category, product, ship/deliver), cards and loans (card application, loan quote and application), chat (WebSocket plus polling fallback), videos (upload, publish, search, blob playback with view count), inbox. The dev server proxies `/api` and `/ws` to the gateway.
+- **Backend changes needed by a browser:** gateway permits `GET /ws/chat/**` (chat-service still authenticates the socket) and chat's `JwtAuthFilter` accepts `access_token` on `/ws/` paths. Request size limits moved from a global 1 MB filter to per route; streaming allows 21 MB for 20 MB clips.
+- **Bugs found by the browser test and fixed:** commerce notification templates read `totalAmount` but commerce publishes `amount`, so "Order placed" and "Payment received" showed `INR -`. Wallet order-payment events had no `reference`, so the inbox showed `Ref: -`; they now carry `order-<orderId>`.
+- **Run:** `scripts/run-local-stack.sh` starts all nine services as host jars (`-Xmx256m`). `run-service.sh` gained `FINFLOW_RUN_MODE=jar`.
+- **Tests run:** Playwright `e2e/journey.spec.ts` (customer, seller, bank employee in separate browsers: KYC → approval → bank account → deposit → wallet top-up → bank-to-wallet saga → seller listing → checkout from wallet → shipment → real-time chat both ways → video upload/publish/play → card application → loan quote → 15 inbox notifications from six services) — passed 4 consecutive runs. `e2e/api-smoke.mjs` — 23/23. Gateway tests 16/0, chat 2/0, notification and wallet test suites passed on `mvn package`.
+- **Not done:** the MinIO image `minio/minio:RELEASE.2025-04-22T22-12-26Z` cannot be pulled here (Docker Hub and quay.io both refused), so the Compose streaming path was not booted; host runs use local video storage. No web-app Docker image yet. The identity rate limit (10 registrations per 10 minutes per IP) caps repeated local test runs.
+
+## Previous checkpoint - 2026-12-20 (Inbox links)
 
 - **Wired:** a chat message publishes `chat.message.received` on `chat.messages` for each other member. The first time a video is published, streaming publishes `stream.video.published` on `stream.events` for the owner. Notification already consumes those topics and now has inbox templates for both. The live chat socket is unchanged. Bank load/unload and shop checkout were already linked and were not rewritten.
 - **Compose:** streaming sets `STREAM_KAFKA_ENABLED=true`. `run-service.sh` does the same on the host.
