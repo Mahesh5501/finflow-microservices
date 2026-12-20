@@ -1,0 +1,490 @@
+{
+  "info": {
+    "name": "FinFlow - api-gateway",
+    "description": "Edge health, CORS and routing checks. Run Health and Edge without customer fixtures. Run Routed requests after Identity login and after starting the target service. Wallet lookup needs an open wallet and the same token subject in userId.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const sharedAccessToken = pm.environment.get('sharedAccessToken');",
+          "if (!pm.collectionVariables.get('accessToken') && sharedAccessToken) {",
+          "  pm.variables.set('accessToken', sharedAccessToken);",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:18080",
+      "type": "string",
+      "description": "Direct service URL. Set it here when using a different host or port."
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string",
+      "description": "Identity access token for the customer. Can also use sharedAccessToken from the optional environment."
+    },
+    {
+      "key": "gatewayOrigin",
+      "value": "http://localhost:3000",
+      "type": "string",
+      "description": "Include this origin in CORS_ALLOWED_ORIGINS."
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string",
+      "description": "Identity user ID for the customer who owns the test wallet."
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "type": "string",
+      "description": "Identity staff token with audit:read."
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Actuator health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/actuator/health",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Service is UP\", () => pm.expect(body.status).to.equal(\"UP\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Edge",
+      "item": [
+        {
+          "name": "Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/actuator/health/liveness",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/actuator/health/readiness",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gateway fallback",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/fallback/wallet",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([503]).to.include(pm.response.code));",
+                  "if ([503].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Wallet fallback\", () => pm.expect(body.code).to.equal(\"UPSTREAM_UNAVAILABLE\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CORS preflight",
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{gatewayOrigin}}"
+              },
+              {
+                "key": "Access-Control-Request-Method",
+                "value": "GET"
+              },
+              {
+                "key": "Access-Control-Request-Headers",
+                "value": "authorization"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/wallets",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "pm.test(\"Empty response\", () => pm.expect(pm.response.text()).to.equal(\"\"));",
+                  "pm.test(\"Allowed origin is echoed\", () => pm.expect(pm.response.headers.get(\"Access-Control-Allow-Origin\")).to.equal(pm.variables.get(\"gatewayOrigin\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wallet requires authentication",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/wallets",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([401]).to.include(pm.response.code));",
+                  "if ([401].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lending requires authentication",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loans",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([401]).to.include(pm.response.code));",
+                  "if ([401].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Routed requests",
+      "item": [
+        {
+          "name": "Identity public keys",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/.well-known/jwks.json",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"JWKS contains a key\", () => pm.expect(body.keys).to.be.an(\"array\").that.is.not.empty);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Identity profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/users/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Identity audit",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/audit",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bank accounts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/accounts"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wallet by user",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/users/{{userId}}/wallet"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Wallet was served by the wallet API\", () => pm.expect(body.walletId).to.be.a(\"number\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer catalogue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/customer/categories"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Notification inbox",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/notifications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Loans",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loans"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Card limit requests",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-limit-requests"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

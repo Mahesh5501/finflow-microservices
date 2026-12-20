@@ -1,0 +1,249 @@
+# ============================================================
+# FINFLOW API GATEWAY
+# ============================================================
+# This file configures:
+# 1. Retry behaviour
+# 2. Common gateway filters
+# 3. Downstream service routing
+# 4. Circuit breakers and operation timeouts
+
+
+# ============================================================
+# 1. SHARED RETRY CONFIGURATION
+# ============================================================
+
+# YAML anchor (&getRetry) defines one reusable retry configuration.
+# Each route can reuse it with *getRetry instead of repeating settings.
+x-shared-filters: &getRetry
+  name: Retry
+
+  args:
+    # Number of additional attempts after the original request.
+    # retries: 2 means a maximum of 3 attempts in total.
+    retries: 2
+
+    # HTTP methods eligible for retry.
+    # We retry only GET because GET is intended to be safe and idempotent.
+    # POST, PUT, PATCH and DELETE are deliberately excluded.
+    methods:
+      - GET
+
+    # Retry only when the downstream service returns one of these statuses.
+    # BAD_GATEWAY       = 502
+    # GATEWAY_TIMEOUT   = 504
+    # SERVICE_UNAVAILABLE = 503
+    statuses:
+      - BAD_GATEWAY
+      - GATEWAY_TIMEOUT
+      - SERVICE_UNAVAILABLE
+
+    # Controls the delay between retry attempts.
+    backoff:
+      # Initial delay before the first retry.
+      firstBackoff: 50ms
+
+      # Maximum delay between retries.
+      maxBackoff: 200ms
+
+      # Multiplier applied to the previous delay.
+      # Example: 50ms -> 100ms -> 200ms.
+      factor: 2
+
+
+# ============================================================
+# 2. COMMON GATEWAY CONFIGURATION
+# ============================================================
+
+spring.cloud.gateway.server.webflux:
+
+  # ----------------------------------------------------------
+  # DEFAULT FILTERS
+  # ----------------------------------------------------------
+  # These filters are applied to every matched gateway route.
+  # Their order matters because filters execute as a chain.
+
+  default-filters:
+
+    # Removes duplicate CORS response headers.
+    # RETAIN_UNIQUE keeps one copy of each unique header value.
+    # This helps avoid duplicate CORS headers when multiple layers
+    # of the application add them.
+    - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+
+    # Internal service-to-service credentials must never be accepted from the internet.
+    - RemoveRequestHeader=X-Internal-Token
+
+    # Limits the size of incoming request bodies.
+    - name: RequestSize
+      args:
+        # Maximum accepted request body size.
+        # Requests larger than 1 MB are rejected with HTTP 413.
+        maxSize: 1MB
+
+    # Applies Redis-backed token-bucket rate limiting.
+    - name: RequestRateLimiter
+      args:
+        # Spring bean responsible for identifying the caller.
+        # Authenticated users use their subject ID.
+        # Anonymous callers use their peer IP address.
+        key-resolver: "#{@rateLimitKeyResolver}"
+
+        # Redis-backed token bucket implementation.
+        # Its replenish rate, burst capacity and token cost are configured through GatewayProperties.
+        rate-limiter: "#{@rateLimiter}"
+
+        # If the resolver returns an empty key, do not reject the request solely because the key is empty.
+        # Our resolver normally provides a user or IP fallback.
+        deny-empty-key: false
+
+
+  # ----------------------------------------------------------
+  # DOWNSTREAM HTTP CLIENT
+  # ----------------------------------------------------------
+  # These settings control communication from the gateway to the downstream microservices.
+
+  httpclient:
+
+    # Maximum time allowed to establish a connection.
+    # Value comes from application.properties.
+    # Example: 2000 ms = 2 seconds.
+    # If a connection cannot be established in time, the request fails.
+    connect-timeout: ${app.http.connect-timeout-ms}
+
+    # Maximum time allowed to receive a response from the downstream service.
+    # Value comes from application.properties.
+    # Example: 5000 ms = 5 seconds.
+    response-timeout: ${app.http.response-timeout-ms}ms
+
+
+  # ==========================================================
+  # 3. DOWNSTREAM SERVICE ROUTES
+  # ==========================================================
+  # Each route defines:
+  # - id: unique route identifier.
+  # - uri: destination service.
+  # - predicates: which incoming requests match this route.
+  # - filters: protections applied to the matched request.
+
+  # Route order matters: the first matching predicate wins, so more specific
+  # prefixes (wallet's /api/v1/customer/wallet/**) come before broad ones
+  # (commerce's /api/v1/customer/**).
+  routes:
+
+    # Wallet: wallets, own ledger, P2P, bank<->wallet saga.
+    - id: wallet
+      uri: ${wallet.uri}
+      predicates:
+        - Path=/api/v1/customer/wallet/**,/api/v1/users/*/wallet,/api/v1/wallets/**,/api/v1/admin/wallets/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: walletCb
+            fallbackUri: forward:/fallback/wallet
+        - *getRetry
+
+    # Identity: auth, tokens, JWKS, customer profile, KYC, roles, orgs.
+    - id: identity
+      uri: ${identity.uri}
+      predicates:
+        - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/orgs/**,/api/v1/customers/**,/api/v1/kyc/**,/api/v1/admin/users/**,/api/v1/admin/customers/**,/api/v1/admin/kyc/**,/api/v1/admin/audit,/.well-known/jwks.json
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: identityCb
+            fallbackUri: forward:/fallback/identity
+        - *getRetry
+
+    # Core banking: accounts, double-entry ledger, transfers, statements.
+    - id: banking
+      uri: ${banking.uri}
+      predicates:
+        - Path=/api/v1/accounts/**,/api/v1/transactions/**,/api/v1/transfers/**,/api/v1/journals/**,/api/v1/admin/accounts/**,/api/v1/admin/ledger/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: bankingCb
+            fallbackUri: forward:/fallback/banking
+        - *getRetry
+
+    # Credit: credit cards, billing, disputes, loans.
+    - id: credit
+      uri: ${credit.uri}
+      predicates:
+        - Path=/api/v1/cards/**,/api/v1/card-applications/**,/api/v1/card-limit-requests/**,/api/v1/card-payments/**,/api/v1/card-accounts/**,/api/v1/statements/**,/api/v1/disputes/**,/api/v1/loans/**,/api/v1/loan-applications/**,/api/v1/admin/billing/**,/api/v1/admin/cards/**,/api/v1/admin/loans/**,/api/v1/admin/disputes/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: creditCb
+            fallbackUri: forward:/fallback/credit
+        - *getRetry
+
+    # Notifications: in-app inbox, preferences, admin retry.
+    - id: notification
+      uri: ${notification.uri}
+      predicates:
+        - Path=/api/v1/notifications/**,/api/v1/admin/notifications/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: notificationCb
+            fallbackUri: forward:/fallback/notification
+        - *getRetry
+
+    # Commerce: catalogue, cart, coupons, orders, returns (broad prefixes last).
+    - id: commerce
+      uri: ${commerce.uri}
+      predicates:
+        - Path=/api/v1/customer/**,/api/v1/merchant/**,/api/v1/health/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: commerceCb
+            fallbackUri: forward:/fallback/commerce
+        - *getRetry
+
+
+# ============================================================
+# 4. RESILIENCE4J CONFIGURATION
+# ============================================================
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 20
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 5
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+    instances:
+      identityCb:
+        baseConfig: default
+      bankingCb:
+        baseConfig: default
+      creditCb:
+        baseConfig: default
+      walletCb:
+        baseConfig: default
+      commerceCb:
+        baseConfig: default
+      notificationCb:
+        baseConfig: default
+
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 5s
+    instances:
+      identityCb:
+        baseConfig: default
+      bankingCb:
+        baseConfig: default
+      creditCb:
+        baseConfig: default
+      walletCb:
+        baseConfig: default
+      commerceCb:
+        baseConfig: default
+      notificationCb:
+        baseConfig: default

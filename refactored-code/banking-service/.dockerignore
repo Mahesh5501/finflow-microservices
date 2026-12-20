@@ -1,0 +1,6 @@
+target/
+postman/
+*.md
+.idea/
+*.iml
+.vscode/

@@ -1,0 +1,75 @@
+# FinFlow microservices
+
+FinFlow uses Java 21, Spring Boot, Maven and a shared local Compose stack. Seven platform services are independent Maven projects. Shared correlation-id and money rules live in `finflow-common`. Install that library once before building a service:
+
+```bash
+cd finflow-common && mvn -B -DskipTests install
+```
+
+## Layout
+
+Each service folder is one deployable application: `pom.xml`, `Dockerfile`, `src`, `README.md`, and `postman`. Runtime support stays next to them.
+
+| Path | Role |
+|---|---|
+| `api-gateway` | Edge. Port 18080 |
+| `identity-service` | Users, organisations, tokens. Port 18081 |
+| `wallet-service` | Wallets. Port 18082 |
+| `commerce-service` | Catalogue, carts, orders. Port 18083 |
+| `notification-service` | Inbox. Port 18084 |
+| `banking-service` | Bank accounts and the general ledger. Port 18085 |
+| `credit-service` | Cards, billing, disputes, loans. Port 18086 |
+| `finflow-common` | Shared library. Not a running service |
+| `infra` | MySQL init, Kafka topics, Prometheus, Grafana |
+| `scripts` | Start infrastructure or one service |
+| `docker-compose.yml` | All seven services together |
+| `support` | Design notes and the combined Postman collection. The platform runs without this folder |
+
+Inside a service, Java packages follow the business capability (`ledger`, `card`, `loan`, `order`), not a second copy of the service name.
+
+## Run one service
+
+From Git Bash at the repository root, start infrastructure once, then start the service you want. Repeat the second command in another terminal for each extra service.
+
+```bash
+./scripts/run-infra.sh
+./scripts/run-service.sh identity-service
+./scripts/run-service.sh banking-service
+```
+
+Allowed names: `api-gateway`, `identity-service`, `wallet-service`, `commerce-service`, `notification-service`, `banking-service`, `credit-service`.
+
+The scripts create the ignored `.env` file. Local ports are MySQL 3307, Redis 6379, Kafka 9092, and Mailpit 8025.
+
+## Two systems
+
+The bank and the shop are separate. Money in the shop comes from the wallet. Money in the bank is the ledger in `banking-service`. Card and loan movements settle on that ledger. Deposits, external transfers, the credit bureau, and the card network are simulated. No real payment rail is called.
+
+| System | Command | What starts |
+|---|---|---|
+| Bank | `./scripts/run-bank.sh` | Gateway, identity, wallet, notifications, banking, credit |
+| Shop | `./scripts/run-commerce.sh` | Gateway, identity, wallet, notifications, commerce |
+| Both | `./scripts/run-all.sh` | Bank and shop |
+
+Bank journey: register, verify, log in, open a savings account, deposit or transfer, read the statement, then apply for a card or a loan. Shop journey: the same login, then catalogue, cart, and checkout against the wallet.
+
+## Run all services together
+
+```bash
+./scripts/run-all.sh
+```
+
+Or `docker compose --profile apps up -d --build`. The gateway is `http://localhost:18080`. Direct service ports are in the table above.
+
+## Test the APIs
+
+Each service has its own collection under `<service>/postman`. The combined collection, which calls every platform service through the gateway, is [support/postman/README.md](support/postman/README.md).
+
+## Which document to read
+
+| Question | Document |
+|---|---|
+| How do I start a service? | This file, then that service's `README.md` |
+| What does this service own? | `<service>/README.md` |
+| How do the services fit together? | [support/docs/SERVICE_CATALOG.md](support/docs/SERVICE_CATALOG.md) |
+| Where is everything else? | [support/README.md](support/README.md) |

@@ -1,0 +1,1768 @@
+{
+  "info": {
+    "name": "FinFlow - credit-service",
+    "description": "Direct REST collection for cards, statements, disputes, and loans. Use a verified local customer, a staff token for review actions and an owned core-banking account for bank-backed effects. Run approve and reject on separate fixtures. Respond to async 202 operations by fetching current state after Kafka processing.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const sharedAccessToken = pm.environment.get('sharedAccessToken');",
+          "if (!pm.collectionVariables.get('accessToken') && sharedAccessToken) {",
+          "  pm.variables.set('accessToken', sharedAccessToken);",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:18086",
+      "type": "string",
+      "description": "Direct service URL. Set it here when using a different host or port."
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string",
+      "description": "Identity access token for the customer. Can also use sharedAccessToken from the optional environment."
+    },
+    {
+      "key": "staffToken",
+      "value": "",
+      "type": "string",
+      "description": "Identity token with cards:manage and/or loans:manage."
+    },
+    {
+      "key": "internalToken",
+      "value": "",
+      "type": "string",
+      "description": "Local service credential for the direct internal authorization example."
+    },
+    {
+      "key": "cardApplicationId",
+      "value": "",
+      "type": "string",
+      "description": "Filled by Apply for card."
+    },
+    {
+      "key": "cardAccountId",
+      "value": "",
+      "type": "string",
+      "description": "Filled from an issued card or its application."
+    },
+    {
+      "key": "cardId",
+      "value": "",
+      "type": "string",
+      "description": "Filled from the application response when issued, or choose a card from List cards."
+    },
+    {
+      "key": "cardLast4",
+      "value": "",
+      "type": "string",
+      "description": "Filled from the selected card."
+    },
+    {
+      "key": "cardExpiryMonth",
+      "value": "",
+      "type": "string",
+      "description": "Filled from the selected card."
+    },
+    {
+      "key": "cardExpiryYear",
+      "value": "",
+      "type": "string",
+      "description": "Filled from the selected card."
+    },
+    {
+      "key": "newPin",
+      "value": "",
+      "type": "string",
+      "description": "Set a synthetic four-digit PIN for the local fixture."
+    },
+    {
+      "key": "limitRequestId",
+      "value": "",
+      "type": "string",
+      "description": "Filled by Request a limit increase."
+    },
+    {
+      "key": "transactionId",
+      "value": "",
+      "type": "string",
+      "description": "Filled by Make test purchase."
+    },
+    {
+      "key": "disputeId",
+      "value": "",
+      "type": "string",
+      "description": "Filled by Open dispute."
+    },
+    {
+      "key": "statementId",
+      "value": "",
+      "type": "string",
+      "description": "Copy a statement ID from List statements."
+    },
+    {
+      "key": "cardPaymentId",
+      "value": "",
+      "type": "string",
+      "description": "Filled by Pay card bill."
+    },
+    {
+      "key": "bankAccountId",
+      "value": "",
+      "type": "string",
+      "description": "Owned, funded account ID from banking-service."
+    },
+    {
+      "key": "loanApplicationId",
+      "value": "",
+      "type": "string",
+      "description": "Filled by Apply for a loan."
+    },
+    {
+      "key": "loanId",
+      "value": "",
+      "type": "string",
+      "description": "Filled after approval if the response has a loan ID, or copy from List loans."
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Actuator health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/actuator/health",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Service is UP\", () => pm.expect(body.status).to.equal(\"UP\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Card applications",
+      "item": [
+        {
+          "name": "Apply for card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/card-applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"annualIncome\": 840000,\n  \"employmentType\": \"SALARIED\",\n  \"dateOfBirth\": \"1990-01-01\",\n  \"existingMonthlyObligations\": 10000,\n  \"requestedLimit\": 40000,\n  \"currency\": \"INR\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"cardApplicationId\", String(body.id));",
+                  "  if (body.cardAccountId != null) pm.collectionVariables.set(\"cardAccountId\", String(body.cardAccountId));",
+                  "  if (body.card?.id != null) pm.collectionVariables.set(\"cardId\", String(body.card?.id));",
+                  "  if (body.card?.last4 != null) pm.collectionVariables.set(\"cardLast4\", String(body.card?.last4));",
+                  "  if (body.card?.expiryMonth != null) pm.collectionVariables.set(\"cardExpiryMonth\", String(body.card?.expiryMonth));",
+                  "  if (body.card?.expiryYear != null) pm.collectionVariables.set(\"cardExpiryYear\", String(body.card?.expiryYear));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List card applications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-applications?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get card application",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-applications/{{cardApplicationId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.cardAccountId != null) pm.collectionVariables.set(\"cardAccountId\", String(body.cardAccountId));",
+                  "  if (body.card?.id != null) pm.collectionVariables.set(\"cardId\", String(body.card?.id));",
+                  "  if (body.card?.last4 != null) pm.collectionVariables.set(\"cardLast4\", String(body.card?.last4));",
+                  "  if (body.card?.expiryMonth != null) pm.collectionVariables.set(\"cardExpiryMonth\", String(body.card?.expiryMonth));",
+                  "  if (body.card?.expiryYear != null) pm.collectionVariables.set(\"cardExpiryYear\", String(body.card?.expiryYear));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve pending card application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/card-applications/{{cardApplicationId}}/approve",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Postman approval\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.cardAccountId != null) pm.collectionVariables.set(\"cardAccountId\", String(body.cardAccountId));",
+                  "  if (body.card?.id != null) pm.collectionVariables.set(\"cardId\", String(body.card?.id));",
+                  "  if (body.card?.last4 != null) pm.collectionVariables.set(\"cardLast4\", String(body.card?.last4));",
+                  "  if (body.card?.expiryMonth != null) pm.collectionVariables.set(\"cardExpiryMonth\", String(body.card?.expiryMonth));",
+                  "  if (body.card?.expiryYear != null) pm.collectionVariables.set(\"cardExpiryYear\", String(body.card?.expiryYear));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a different pending card application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/card-applications/{{cardApplicationId}}/reject",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman fixture rejection\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Card lifecycle",
+      "item": [
+        {
+          "name": "List cards",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cards?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get card",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"cardId\", String(body.id));",
+                  "  if (body.cardAccountId != null) pm.collectionVariables.set(\"cardAccountId\", String(body.cardAccountId));",
+                  "  if (body.last4 != null) pm.collectionVariables.set(\"cardLast4\", String(body.last4));",
+                  "  if (body.expiryMonth != null) pm.collectionVariables.set(\"cardExpiryMonth\", String(body.expiryMonth));",
+                  "  if (body.expiryYear != null) pm.collectionVariables.set(\"cardExpiryYear\", String(body.expiryYear));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Activate issued card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/activate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"last4\": \"{{cardLast4}}\",\n  \"expiryMonth\": {{cardExpiryMonth}},\n  \"expiryYear\": {{cardExpiryYear}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Set PIN for a new card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/pin",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"newPin\": \"{{newPin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "For later changes, add currentPin using the local fixture's existing PIN."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Temporarily block card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/block",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"TEMPORARY\",\n  \"reason\": \"Postman fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unblock temporarily blocked card",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/unblock"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unlock PIN after staff review",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/pin/unlock",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Credit limit review",
+      "item": [
+        {
+          "name": "Request a limit increase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/limit-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestedLimit\": 70000,\n  \"reason\": \"Postman review fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"limitRequestId\", String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List limit requests",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-limit-requests?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve pending limit request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/card-limit-requests/{{limitRequestId}}/approve",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Postman approval\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a different pending limit request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/card-limit-requests/{{limitRequestId}}/reject",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman fixture rejection\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Card transactions and disputes",
+      "item": [
+        {
+          "name": "Make test purchase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1200,\n  \"currency\": \"INR\",\n  \"merchantName\": \"Postman Demo Store\",\n  \"merchantCategory\": \"5411\",\n  \"merchantReference\": \"postman-{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"transactionId\", String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List card transactions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/transactions?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refund test purchase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/transactions/{{transactionId}}/refunds",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 100,\n  \"merchantReference\": \"refund-{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Open dispute on eligible purchase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/cards/{{cardId}}/transactions/{{transactionId}}/disputes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman dispute\",\n  \"amount\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"disputeId\", String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List disputes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/disputes?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get dispute",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/disputes/{{disputeId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resolve dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/disputes/{{disputeId}}/resolve",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"WON\",\n  \"note\": \"Postman review fixture\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Billing and card payments",
+      "item": [
+        {
+          "name": "Get card account",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-accounts/{{cardAccountId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Run billing for the selected test account",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/billing/run?cardAccountId={{cardAccountId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List statements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-accounts/{{cardAccountId}}/statements?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get statement",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/statements/{{statementId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pay card bill",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/card-accounts/{{cardAccountId}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{bankAccountId}}\",\n  \"paymentType\": \"CUSTOM\",\n  \"amount\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([202]).to.include(pm.response.code));",
+                  "if ([202].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"cardPaymentId\", String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List card payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-accounts/{{cardAccountId}}/payments?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get card payment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/card-payments/{{cardPaymentId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Loan applications",
+      "item": [
+        {
+          "name": "Check loan eligibility",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loans/eligibility",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"principal\": 50000,\n  \"tenureMonths\": 12,\n  \"monthlyIncome\": 90000,\n  \"existingMonthlyEmi\": 0,\n  \"employmentType\": \"SALARIED\",\n  \"dateOfBirth\": \"1990-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quote loan schedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loans/quote",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"principal\": 50000,\n  \"tenureMonths\": 12,\n  \"annualRate\": 0.12,\n  \"includeSchedule\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Apply for a loan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loan-applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"principal\": 50000,\n  \"tenureMonths\": 12,\n  \"monthlyIncome\": 90000,\n  \"existingMonthlyEmi\": 0,\n  \"employmentType\": \"SALARIED\",\n  \"dateOfBirth\": \"1990-01-01\",\n  \"purpose\": \"PERSONAL\",\n  \"disbursementAccountId\": \"{{bankAccountId}}\",\n  \"currency\": \"INR\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.id != null) pm.collectionVariables.set(\"loanApplicationId\", String(body.id));",
+                  "  if (body.loanId != null) pm.collectionVariables.set(\"loanId\", String(body.loanId));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List loan applications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loan-applications?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get loan application",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loan-applications/{{loanApplicationId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.loanId != null) pm.collectionVariables.set(\"loanId\", String(body.loanId));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve pending loan application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loan-applications/{{loanApplicationId}}/approve",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Postman approval\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  if (body.loanId != null) pm.collectionVariables.set(\"loanId\", String(body.loanId));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a different pending loan application",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loan-applications/{{loanApplicationId}}/reject",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman fixture rejection\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Loans and repayments",
+      "item": [
+        {
+          "name": "List loans",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loans?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get loan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loans/{{loanId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get repayment schedule",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loans/{{loanId}}/schedule"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Schedule is an array\", () => pm.expect(body).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Initiate repayment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loans/{{loanId}}/repayments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"EMI\",\n  \"sourceAccountId\": \"{{bankAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Wait for an active loan and a payable installment. Kafka and banking-service must be running."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([202]).to.include(pm.response.code));",
+                  "if ([202].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List repayments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/loans/{{loanId}}/repayments?limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Page contains items\", () => pm.expect(body.items).to.be.an(\"array\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Run overdue processing on local data",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/admin/loans/overdue/run",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([200]).to.include(pm.response.code));",
+                  "if ([200].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Service integration",
+      "item": [
+        {
+          "name": "Authorize a synthetic card purchase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Internal-Token",
+                "value": "{{internalToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/internal/v1/cards/{{cardId}}/authorizations",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1200,\n  \"currency\": \"INR\",\n  \"merchantName\": \"Postman Demo Store\",\n  \"merchantCategory\": \"5411\",\n  \"merchantReference\": \"postman-{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Send directly to credit-service using a local test credential."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([201]).to.include(pm.response.code));",
+                  "if ([201].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Validation",
+      "item": [
+        {
+          "name": "Missing token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/cards",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([401]).to.include(pm.response.code));",
+                  "if ([401].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid loan quote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/loans/quote",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"principal\": 0,\n  \"tenureMonths\": 0,\n  \"annualRate\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP status\", () => pm.expect([400]).to.include(pm.response.code));",
+                  "if ([400].includes(pm.response.code)) {",
+                  "  pm.test(\"Response is JSON\", () => pm.response.to.be.json);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
