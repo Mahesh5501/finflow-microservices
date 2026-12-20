@@ -2,7 +2,12 @@
 
 Last assessed: **2026-12-20 (Asia/Calcutta)**; React web app added and tested end to end against all nine services.
 
-## Latest progress checkpoint - 2026-12-20 (Web app)
+## Latest progress checkpoint - 2026-12-20 (Web app redesign)
+
+- **UI:** grouped sidebar with icons and unread count, top bar with page title, Ctrl+K command palette, dashboard (balances, getting-started checklist, recent activity, quick actions), split-screen sign-in, dark theme, mobile slide-in menu, page and card entrance animations, loading skeletons, colour-coded status badges. Page logic and API calls unchanged.
+- **Tests run:** Playwright journey extended with palette, theme and mobile-menu checks — passed 3 consecutive runs.
+
+## Previous checkpoint - 2026-12-20 (Web app)
 
 - **Added `web-app`:** Vite + React + TypeScript. Screens: register/verify/sign in, profile and KYC with document upload, staff KYC queue, bank (open account, deposit/withdraw, transfer, payees, statement), wallet (top-up, bank load/unload saga, send to user, history), shop (search, cart, checkout from wallet), orders (tracking, pay, cancel), sell (create shop, category, product, ship/deliver), cards and loans (card application, loan quote and application), chat (WebSocket plus polling fallback), videos (upload, publish, search, blob playback with view count), inbox. The dev server proxies `/api` and `/ws` to the gateway.
 - **Backend changes needed by a browser:** gateway permits `GET /ws/chat/**` (chat-service still authenticates the socket) and chat's `JwtAuthFilter` accepts `access_token` on `/ws/` paths. Request size limits moved from a global 1 MB filter to per route; streaming allows 21 MB for 20 MB clips.

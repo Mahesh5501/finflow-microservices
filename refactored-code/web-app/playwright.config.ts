@@ -11,5 +11,7 @@ export default defineConfig({
     baseURL: process.env.BASE_URL ?? "http://localhost:5173",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // Page and card entrance animations would otherwise be captured half-faded.
+    reducedMotion: "reduce",
   },
 });

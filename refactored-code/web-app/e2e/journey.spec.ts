@@ -37,11 +37,13 @@ async function newUser(browser: Browser, name: string, email: string) {
   const page = await (await browser.newContext()).newPage();
   page.on("pageerror", (e) => console.log(`[${name}] page error: ${e.message}`));
   await page.goto("/register");
+  await page.screenshot({ path: "test-results/screens/register.png" });
   await fill(page, "Full name", name);
   await fill(page, "Email", email);
   await fill(page, "Password", password);
   await click(page, "Create account");
-  await expect(page.getByRole("heading", { name: `Welcome, ${email}` })).toBeVisible();
+  await expect(page.locator("aside")).toContainText(email);
+  await expect(page.getByRole("heading", { name: new RegExp(`, ${name.split(" ")[0]}$`) })).toBeVisible();
   const userId = await page.locator("aside").innerText().then((t) => Number(/User #(\d+)/.exec(t)![1]));
   return { page, userId };
 }
@@ -208,10 +210,40 @@ test("customer, seller and staff use every product through the gateway", async (
     console.log(`Customer inbox (${subjects.length}): ${subjects.join(" | ")}`);
     await a.screenshot({ path: "test-results/screens/customer-inbox.png", fullPage: true });
     await go(a, "Wallet");
+    await expect(a.getByRole("cell", { name: "PAYMENT_CAPTURE DEBIT" })).toBeVisible();
     await a.screenshot({ path: "test-results/screens/customer-wallet.png", fullPage: true });
     await go(a, "Orders");
+    await expect(a.getByTestId("order-tracking").first()).toContainText("BLUEDART");
     await a.screenshot({ path: "test-results/screens/customer-orders.png", fullPage: true });
     await go(b, "Chat");
+    await expect(b.getByTestId("messages")).toContainText("Yes, Bluetooth 5.3");
     await b.screenshot({ path: "test-results/screens/seller-chat.png", fullPage: true });
+  });
+
+  await test.step("navigation: dashboard, command palette, dark mode and mobile menu", async () => {
+    await go(a, "Home");
+    await expect(a.getByText("6 of 6 done")).toBeVisible();
+    await a.screenshot({ path: "test-results/screens/customer-home.png", fullPage: true });
+    await a.keyboard.press("Control+K");
+    const palette = a.getByRole("dialog", { name: "Jump to" });
+    await expect(palette).toBeVisible();
+    await palette.getByLabel("Jump to").fill("videos");
+    await a.screenshot({ path: "test-results/screens/palette.png" });
+    await a.keyboard.press("Enter");
+    await expect(palette).toBeHidden();
+    await expect(a.locator(".topbar .title")).toHaveText("Videos");
+    await a.getByRole("button", { name: "Toggle theme" }).click();
+    await expect(a.locator("html")).toHaveAttribute("data-theme", "dark");
+    await go(a, "Wallet");
+    await expect(a.getByRole("cell", { name: "PAYMENT_CAPTURE DEBIT" })).toBeVisible();
+    await a.screenshot({ path: "test-results/screens/dark-wallet.png", fullPage: true });
+    await a.getByRole("button", { name: "Toggle theme" }).click();
+    await a.setViewportSize({ width: 390, height: 800 });
+    await a.getByRole("button", { name: "Open menu" }).click();
+    await a.waitForTimeout(400);
+    await a.screenshot({ path: "test-results/screens/mobile-menu.png" });
+    await go(a, "Orders");
+    await expect(a.locator(".topbar .title")).toHaveText("Orders");
+    await expect(a.locator(".layout")).not.toHaveClass(/drawer-open/);
   });
 });

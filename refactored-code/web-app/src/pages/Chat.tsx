@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, currentSession } from "../api";
-import { Card, Field, Loading, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Field, Loading, useAction, useLoad, when } from "../ui";
 
 type Conversation = { conversationId: number; peerUserId: number; updatedAt: string };
 type Message = { messageId: number; conversationId: number; senderUserId: number; body: string; createdAt: string };
@@ -127,7 +127,7 @@ export default function Chat() {
           </button>
         ))}
       </Card>
-      <Card title={active ? `Chat with user #${active.peerUserId}` : "Chat"} actions={<span className="badge" data-testid="chat-live">{live ? "live" : "offline"}</span>}>
+      <Card title={active ? `Chat with user #${active.peerUserId}` : "Chat"} actions={<Badge data-testid="chat-live">{live ? "live" : "offline"}</Badge>}>
         {!active ? (
           <p className="muted">Start a conversation with another user's ID (shown on their Profile page).</p>
         ) : (

@@ -1,5 +1,5 @@
 import { api, Page } from "../api";
-import { Card, Loading, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Loading, useAction, useLoad, when } from "../ui";
 
 type Notification = { id: number; eventType: string; category: string; subject: string; body: string; unread: boolean; createdAt: string };
 
@@ -27,7 +27,7 @@ export default function Inbox() {
           {(list.data?.items ?? []).map((n) => (
             <tr key={n.id} data-testid="notification" style={{ fontWeight: n.unread ? 600 : 400 }}>
               <td>{when(n.createdAt)}</td>
-              <td><span className="badge">{n.category}</span></td>
+              <td><Badge>{n.category}</Badge></td>
               <td data-testid="notification-subject">{n.subject}</td>
               <td className="muted">{n.body}</td>
               <td>

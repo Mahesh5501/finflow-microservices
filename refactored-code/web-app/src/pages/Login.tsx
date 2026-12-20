@@ -1,7 +1,9 @@
 import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { login } from "../api";
-import { Card, Field, useAction } from "../ui";
+import { Icon } from "../icons";
+import { Field, useAction } from "../ui";
+import AuthLayout from "./AuthLayout";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -14,19 +16,18 @@ export default function Login() {
   };
 
   return (
-    <div className="auth">
-      <h1>FinFlow</h1>
-      <Card title="Sign in">
-        <form onSubmit={submit}>
-          <Field label="Email" type="email" value={email} onChange={setEmail} />
-          <Field label="Password" type="password" value={password} onChange={setPassword} />
-          <button disabled={busy}>Sign in</button>
-        </form>
-        {notice}
-        <p className="small">
-          New here? <Link to="/register">Create an account</Link>
-        </p>
-      </Card>
-    </div>
+    <AuthLayout title="Welcome back" subtitle="Sign in to continue to FinFlow.">
+      <form onSubmit={submit}>
+        <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="you@example.com" />
+        <Field label="Password" type="password" value={password} onChange={setPassword} />
+        <button disabled={busy}>
+          Sign in <Icon name="arrow" size={16} />
+        </button>
+      </form>
+      {notice}
+      <p className="small muted">
+        New here? <Link to="/register">Create an account</Link>
+      </p>
+    </AuthLayout>
   );
 }

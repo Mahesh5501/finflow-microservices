@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { api, money, Page } from "../api";
-import { Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
 
 export type Account = {
   id: number;
@@ -51,7 +51,7 @@ export default function Bank() {
                   <td data-testid="account-number">{a.accountNumber}</td>
                   <td>{a.type}</td>
                   <td data-testid="account-balance">{money(a.availableBalance, a.currency)}</td>
-                  <td><span className="badge">{a.status}</span></td>
+                  <td><Badge>{a.status}</Badge></td>
                 </tr>
               ))}
             </tbody>

@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { api, can, currentSession, money, Page, refreshSession } from "../api";
-import { Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
 import type { Order } from "./Orders";
 
 type Category = { categoryId?: number; id?: number; name: string };
@@ -108,7 +108,7 @@ function Merchant() {
                 <td>{o.orderNumber}</td>
                 <td>{when(o.createdAt)}</td>
                 <td>{money(o.totalAmount, o.currencyCode)}</td>
-                <td><span className="badge">{o.status}</span></td>
+                <td><Badge>{o.status}</Badge></td>
                 <td>{o.trackingNumber ?? "-"}</td>
                 <td className="row">
                   {o.status === "CONFIRMED" && <button onClick={() => fulfil(o, "start")}>Ship</button>}

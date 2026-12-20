@@ -12,6 +12,14 @@ npm run dev                     # http://localhost:5173
 
 `npm run build` type-checks and writes `dist/`.
 
+## Navigation
+
+- Sidebar grouped by product (Overview, Money, Shopping, Social, Account) with an unread count on Inbox.
+- **Ctrl+K** (or "Jump to…") opens a command palette for pages and common actions; arrow keys and Enter to go.
+- The dashboard shows balances, a getting-started checklist that points at the next step, recent activity and quick actions.
+- Light and dark themes (moon/sun button, remembered per browser). Below 960 px the sidebar becomes a slide-in menu.
+- Status badges are coloured by meaning: green done, amber waiting, red failed.
+
 ## Screens
 
 | Page | Services behind it |

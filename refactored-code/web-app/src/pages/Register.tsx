@@ -1,7 +1,9 @@
 import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, login } from "../api";
-import { Card, Field, Notice, useAction } from "../ui";
+import { Icon } from "../icons";
+import { Field, Notice, useAction } from "../ui";
+import AuthLayout from "./AuthLayout";
 
 export default function Register() {
   const [fullName, setFullName] = useState("");
@@ -36,28 +38,27 @@ export default function Register() {
   };
 
   return (
-    <div className="auth">
-      <h1>FinFlow</h1>
-      <Card title="Create account">
-        {!needsMail ? (
-          <form onSubmit={submit}>
-            <Field label="Full name" value={fullName} onChange={setFullName} />
-            <Field label="Email" type="email" value={email} onChange={setEmail} />
-            <Field label="Password" type="password" value={password} onChange={setPassword} placeholder="8 characters or more" />
-            <button disabled={busy}>Create account</button>
-          </form>
-        ) : (
-          <form onSubmit={verify}>
-            <Notice ok>Check your email (Mailpit on localhost:8025) for the verification token.</Notice>
-            <Field label="Verification token" value={verifyToken} onChange={setVerifyToken} />
-            <button disabled={busy}>Verify and sign in</button>
-          </form>
-        )}
-        {notice}
-        <p className="small">
-          Already registered? <Link to="/">Sign in</Link>
-        </p>
-      </Card>
-    </div>
+    <AuthLayout title="Create your account" subtitle="It takes a minute. You can verify your identity later.">
+      {!needsMail ? (
+        <form onSubmit={submit}>
+          <Field label="Full name" value={fullName} onChange={setFullName} placeholder="Asha Rao" />
+          <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="you@example.com" />
+          <Field label="Password" type="password" value={password} onChange={setPassword} placeholder="8 characters or more" />
+          <button disabled={busy}>
+            Create account <Icon name="arrow" size={16} />
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={verify}>
+          <Notice ok>Check your email (Mailpit on localhost:8025) for the verification token.</Notice>
+          <Field label="Verification token" value={verifyToken} onChange={setVerifyToken} />
+          <button disabled={busy}>Verify and sign in</button>
+        </form>
+      )}
+      {notice}
+      <p className="small muted">
+        Already registered? <Link to="/">Sign in</Link>
+      </p>
+    </AuthLayout>
   );
 }

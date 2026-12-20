@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, currentSession, refreshSession } from "../api";
-import { Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
 
 type Profile = {
   fullName?: string;
@@ -88,9 +88,9 @@ export default function Profile() {
         <Loading {...profile} />
         <div className="row">
           <span>User ID: <b data-testid="my-user-id">{s.userId}</b></span>
-          <span className="badge">Customer: {profile.data?.status ?? "-"}</span>
-          <span className="badge" data-testid="kyc-status">KYC: {profile.data?.kycStatus ?? "-"}</span>
-          <span className="badge">Session: {s.customerStatus ?? "-"}</span>
+          <Badge>Customer: {profile.data?.status ?? "-"}</Badge>
+          <Badge data-testid="kyc-status">KYC: {profile.data?.kycStatus ?? "-"}</Badge>
+          <Badge>Session: {s.customerStatus ?? "-"}</Badge>
         </div>
         <p className="muted small">After staff approve your KYC, use "Refresh session" so the new status reaches every service.</p>
       </Card>

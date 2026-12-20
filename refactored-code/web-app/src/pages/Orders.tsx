@@ -1,5 +1,5 @@
 import { api, money, Page } from "../api";
-import { Card, Loading, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Loading, useAction, useLoad, when } from "../ui";
 
 export type Order = {
   orderId: number;
@@ -40,7 +40,7 @@ export default function Orders() {
               <td>{when(o.createdAt)}</td>
               <td>{o.items?.map((i) => `${i.productName} × ${i.quantity}`).join(", ")}</td>
               <td>{money(o.totalAmount, o.currencyCode)}</td>
-              <td><span className="badge" data-testid="order-status">{o.status}</span></td>
+              <td><Badge data-testid="order-status">{o.status}</Badge></td>
               <td data-testid="order-tracking">{o.trackingNumber ? `${o.carrier ?? ""} ${o.trackingNumber}` : "-"}</td>
               <td className="row">
                 {["CREATED", "PENDING_PAYMENT"].includes(o.status) && <button onClick={() => act(o, "pay")}>Pay now</button>}

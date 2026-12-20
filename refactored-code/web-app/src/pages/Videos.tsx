@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import { Card, Field, Loading, useAction, useLoad } from "../ui";
+import { Badge, Card, Field, Loading, useAction, useLoad } from "../ui";
 
 type Video = { videoId: number; ownerUserId: number; title: string; description?: string; status: string; viewCount: number };
 
@@ -72,7 +72,7 @@ export default function Videos() {
           {(mine.data ?? []).map((v) => (
             <div key={v.videoId} className="row">
               <span>{v.title}</span>
-              <span className="badge">{v.status}</span>
+              <Badge>{v.status}</Badge>
               {v.status !== "published" && <button onClick={() => onPublish(v)}>Publish</button>}
             </div>
           ))}

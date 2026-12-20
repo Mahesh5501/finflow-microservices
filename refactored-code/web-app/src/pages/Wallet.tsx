@@ -1,7 +1,8 @@
 import { FormEvent, useState } from "react";
 import { api, money, Page } from "../api";
-import { Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
+import { Badge, Card, Field, Loading, Select, useAction, useLoad, when } from "../ui";
 import type { Account } from "./Bank";
+import { Icon } from "../icons";
 
 type Wallet = { walletId: number; balance: number; currency: string; status: string };
 type History = { postingId: number; journalType: string; direction: string; amount: number; balanceAfter: number; description?: string; reference?: string; createdAt: string };
@@ -18,8 +19,9 @@ export default function WalletPage() {
         <Loading {...wallets} />
         {wallet ? (
           <div className="row">
+            <span className="tile-icon"><Icon name="wallet" /></span>
             <span className="stat" data-testid="wallet-balance">{money(wallet.balance, wallet.currency)}</span>
-            <span className="badge">#{wallet.walletId} · {wallet.status}</span>
+            <Badge>#{wallet.walletId} · {wallet.status}</Badge>
           </div>
         ) : (
           !wallets.loading && (
