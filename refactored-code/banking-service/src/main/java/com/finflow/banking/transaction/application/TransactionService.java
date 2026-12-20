@@ -19,7 +19,6 @@ import com.finflow.banking.ledger.application.LedgerService;
 import com.finflow.banking.ledger.application.LimitCategory;
 import com.finflow.banking.ledger.application.PostingInstruction;
 import com.finflow.banking.ledger.domain.Channel;
-import com.finflow.banking.ledger.domain.Direction;
 import com.finflow.banking.ledger.domain.JournalEntry;
 import com.finflow.banking.ledger.domain.JournalType;
 import com.finflow.banking.ledger.domain.LedgerPosting;

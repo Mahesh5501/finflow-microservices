@@ -11,7 +11,8 @@
 # Host ports
 #   Gateway 18080 | identity 18081 | wallet 18082 | commerce 18083 | notification 18084
 #   account 18085 | credit 18086 | chat 18087 | streaming 18088
-#   MySQL 3307 | Redis 6379 | Kafka 9092 | MinIO 9000 | Mailpit UI 8025 | Prometheus 9090 | Grafana 3000
+#   Web app 8080 | MySQL 3307 | Redis 6379 | Kafka 9092 | Mailpit UI 8025 | Prometheus 9090 | Grafana 3000
+#   MinIO 9000 (optional profile "minio")
 
 name: finflow
 
@@ -24,9 +25,11 @@ volumes:
   finflow-redis-data:
   finflow-kafka-data:
   finflow-documents:
+  finflow-identity-keys:
   finflow-prometheus-data:
   finflow-grafana-data:
   finflow-minio-data:
+  finflow-stream-objects:
 
 # ---------------------------------------------------------------- shared blocks
 x-app: &app
@@ -107,6 +110,7 @@ services:
   minio:
     image: minio/minio:RELEASE.2025-04-22T22-12-26Z
     container_name: finflow-minio
+    profiles: ["minio"]
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     ports: ["9000:9000", "9001:9001"]
@@ -158,6 +162,8 @@ services:
       BOOTSTRAP: kafka:29092
     volumes:
       - ./infra/kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    # The image declares these as volumes; tmpfs stops each run leaving anonymous volumes behind.
+    tmpfs: [/etc/kafka/secrets, /mnt/shared/config, /var/lib/kafka/data]
     networks: [finflow-net]
     restart: "no"
 
@@ -190,14 +196,16 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       MAIL_HOST: mailpit
       MAIL_PORT: "1025"
-      DOCUMENT_STORAGE_DIR: /data/documents
+      DOCUMENT_STORAGE_DIR: /var/lib/finflow/documents
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       BOOTSTRAP_EMPLOYEE_EMAIL: ${BOOTSTRAP_EMPLOYEE_EMAIL:-}
       BOOTSTRAP_EMPLOYEE_PASSWORD: ${BOOTSTRAP_EMPLOYEE_PASSWORD:-}
       APP_BASE_URL: http://localhost:18080
     volumes:
-      - finflow-documents:/data/documents
+      - finflow-documents:/var/lib/finflow/documents
+      # Named so the JWT signing key survives "down"/"up" and sessions stay valid.
+      - finflow-identity-keys:/var/lib/finflow/keys
     depends_on:
       mysql:
         condition: service_healthy
@@ -377,16 +385,17 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/stream
       SPRING_DATASOURCE_USERNAME: stream_svc
       SPRING_DATASOURCE_PASSWORD: ${STREAM_DB_PASSWORD:?}
-      STREAM_STORAGE: minio
+      # Videos live on the finflow-stream-objects volume. For MinIO: STREAM_STORAGE=minio and --profile minio.
+      STREAM_STORAGE: ${STREAM_STORAGE:-local}
+      STREAM_STORAGE_DIR: /var/lib/finflow/stream
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
       MINIO_BUCKET: finflow-videos
       STREAM_KAFKA_ENABLED: "true"
-    depends_on:
-      <<: *app-deps
-      minio:
-        condition: service_started
+    volumes:
+      - finflow-stream-objects:/var/lib/finflow/stream
+    depends_on: *app-deps
     healthcheck:
       <<: *app-health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18088 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
@@ -431,6 +440,28 @@ services:
     healthcheck:
       <<: *app-health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18080 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  web-app:
+    build:
+      context: web-app
+    image: finflow/web-app
+    container_name: web-app
+    profiles: ["apps"]
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      chat-service:
+        condition: service_healthy
+      streaming-service:
+        condition: service_healthy
+    networks: [finflow-net]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
 
   # ============================================================ observability
   prometheus:

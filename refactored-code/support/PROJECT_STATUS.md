@@ -2,7 +2,15 @@
 
 Last assessed: **2026-12-20 (Asia/Calcutta)**; React web app added and tested end to end against all nine services.
 
-## Latest progress checkpoint - 2026-12-20 (Web app redesign)
+## Latest progress checkpoint - 2026-12-20 (Docker-only run and cleanup)
+
+- A fresh clone needs only Docker: `./start.sh` or `start.cmd` generates `.env` inside a container and runs `docker compose --profile apps up -d --build`. The web app is an nginx image on :8080 that proxies `/api` and `/ws` to the gateway.
+- Streaming stores videos on the `finflow-stream-objects` volume by default. MinIO is opt-in (`--profile minio`, `STREAM_STORAGE=minio`).
+- Fixed in Docker: api-gateway Dockerfile copied the jar from a wrong path; identity KYC uploads failed because compose mounted documents on a root-owned path; identity signing keys now live on the named `finflow-identity-keys` volume so sessions survive `down`/`up`.
+- Runtime images no longer install curl; health checks use bash `/dev/tcp`. Three unused imports removed.
+- Verified on the Docker stack: API smoke 23/23 and the full Playwright journey through http://localhost:8080.
+
+## Previous checkpoint - 2026-12-20 (Web app redesign)
 
 - **UI:** grouped sidebar with icons and unread count, top bar with page title, Ctrl+K command palette, dashboard (balances, getting-started checklist, recent activity, quick actions), split-screen sign-in, dark theme, mobile slide-in menu, page and card entrance animations, loading skeletons, colour-coded status badges. Page logic and API calls unchanged.
 - **Tests run:** Playwright journey extended with palette, theme and mobile-menu checks — passed 3 consecutive runs.

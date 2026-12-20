@@ -51,7 +51,7 @@ BOOTSTRAP_ADMIN_EMAIL=admin@finflow.local
 BOOTSTRAP_ADMIN_PASSWORD=$(rand 16)Aa1!
 BOOTSTRAP_EMPLOYEE_EMAIL=employee@finflow.local
 BOOTSTRAP_EMPLOYEE_PASSWORD=$(rand 16)Aa1!
-CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
+CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173,http://localhost:8080
 EOF
 
 chmod 600 .env 2>/dev/null || true

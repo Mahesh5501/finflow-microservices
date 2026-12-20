@@ -1,5 +1,18 @@
 # FinFlow microservices
 
+## Quick start: Docker only
+
+A fresh clone needs only Docker Desktop (or Docker Engine with Compose v2) and internet access for the first build. Java, Maven, Node and bash are not needed on the machine: secrets, builds and runtimes all happen in containers.
+
+```bash
+./start.sh        # Linux, macOS, Git Bash
+start.cmd         # Windows Command Prompt or PowerShell
+```
+
+The first run builds every image (10 to 20 minutes). Then open http://localhost:8080. The staff login is `BOOTSTRAP_EMPLOYEE_EMAIL` / `BOOTSTRAP_EMPLOYEE_PASSWORD` in the generated `.env`. Stop with `docker compose --profile apps down` (add `-v` to wipe all data). Give Docker at least 8 GB of memory.
+
+## Develop
+
 FinFlow uses Java 21, Spring Boot, Maven and a shared local Compose stack. Nine services are independent Maven projects. Shared correlation-id and money rules live in `finflow-common`. Install that library once before building a service that depends on it:
 
 ```bash
@@ -22,7 +35,7 @@ Each service folder is one deployable application: `pom.xml`, `Dockerfile`, `src
 | `chat-service` | Direct chat and live delivery. Port 18087 |
 | `streaming-service` | Video catalogue and playback. Port 18088 |
 | `finflow-common` | Shared library. Not a running service |
-| `web-app` | React web app for every product. Dev port 5173, talks only to the gateway |
+| `web-app` | React web app for every product. Container port 8080 (nginx), dev port 5173. Talks only to the gateway |
 | `infra` | MySQL init, Kafka topics, Prometheus, Grafana |
 | `scripts` | Start infrastructure or one service |
 | `docker-compose.yml` | All nine services together |
@@ -53,7 +66,7 @@ Everyone uses the same login. The gateway is the only door. The map is [support/
 | Bank | Banking and credit | Bank ledger. Cards and loans post onto it |
 | Shop | Commerce and wallet | Wallet. Checkout does not spend the savings account |
 | Chat | Chat | None |
-| Watch | Streaming | None. Video bytes go to MinIO |
+| Watch | Streaming | None. Video bytes go to a Docker volume, or to MinIO with `STREAM_STORAGE=minio` and `--profile minio` |
 
 Deposits, external transfers, the credit bureau, and the card network are simulated. No real payment rail is called. The inbox is notification-service. It is not a separate product.
 
@@ -61,15 +74,11 @@ Deposits, external transfers, the credit bureau, and the card network are simula
 |---|---|
 | `./scripts/run-bank.sh` | Gateway, identity, wallet, notifications, banking, credit |
 | `./scripts/run-commerce.sh` | Gateway, identity, wallet, notifications, commerce |
-| `./scripts/run-all.sh` | All nine services, including chat, streaming, and MinIO |
+| `./scripts/run-all.sh` | All nine services and the web app |
 
 ## Run all services together
 
-```bash
-./scripts/run-all.sh
-```
-
-Or `docker compose --profile apps up -d --build`. The gateway is `http://localhost:18080`. Direct service ports are in the table above.
+`./start.sh` (above) or `./scripts/run-all.sh` both run `docker compose --profile apps up -d --build`. The web app is `http://localhost:8080`, the gateway `http://localhost:18080`. Direct service ports are in the table above.
 
 On a laptop that cannot build nine images, run the services as small JVMs on the host instead. This builds the jars, starts the infrastructure, and waits until every service is healthy. Logs go to `.data/logs`.
 

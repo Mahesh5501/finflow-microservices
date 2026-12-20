@@ -28,10 +28,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends curl \
- && rm -rf /var/lib/apt/lists/* \
- && groupadd --system --gid 10001 finflow \
+RUN groupadd --system --gid 10001 finflow \
  && useradd --system --uid 10001 --gid finflow --home-dir /app --shell /usr/sbin/nologin finflow \
  && mkdir -p /app /var/lib/finflow/documents /var/lib/finflow/keys \
  && chown -R finflow:finflow /app /var/lib/finflow \
@@ -55,6 +52,6 @@ USER 10001:10001
 EXPOSE 18081
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD curl -fsS "http://localhost:${SERVER_PORT}/actuator/health/liveness" || exit 1
+  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT} && printf "GET /actuator/health/liveness HTTP/1.0\r\n\r\n" >&3 && grep -q UP <&3' || exit 1
 
 ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]

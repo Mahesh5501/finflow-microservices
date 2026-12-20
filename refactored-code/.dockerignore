@@ -3,3 +3,7 @@
 **/target
 .idea
 .codegraph
+.data
+.env
+web-app
+support

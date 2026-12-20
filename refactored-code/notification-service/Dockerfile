@@ -22,10 +22,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q -DskipTests package \
 FROM eclipse-temurin:21-jre-jammy AS runtime
 WORKDIR /app
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends curl \
- && rm -rf /var/lib/apt/lists/* \
- && groupadd --system --gid 10001 finflow \
+RUN groupadd --system --gid 10001 finflow \
  && useradd --system --uid 10001 --gid finflow --home-dir /app --shell /usr/sbin/nologin finflow
 
 COPY --from=build --chown=10001:10001 /workspace/app.jar /app/app.jar
@@ -36,6 +33,6 @@ EXPOSE 18084
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
-  CMD curl -fsS http://localhost:18084/actuator/health/liveness || exit 1
+  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/18084 && printf "GET /actuator/health/liveness HTTP/1.0\r\n\r\n" >&3 && grep -q UP <&3' || exit 1
 
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
