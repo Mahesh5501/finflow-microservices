@@ -87,6 +87,10 @@ layer checks ownership: customers reach only their own accounts, while `accounts
 | POST | `/api/v1/accounts/{id}/holds` | `accounts:manage` | Optional `expiresAt`. A scheduler expires holds. |
 | GET | `/api/v1/accounts/{id}/holds` | `accounts:read` | |
 | POST | `/api/v1/accounts/{id}/holds/{holdId}/release` | `accounts:manage` | |
+| POST | `/api/v1/accounts/{id}/beneficiaries` | `accounts:write` or `accounts:manage` | Save a payee. At most 20. Account number is stored and returned masked. |
+| GET | `/api/v1/accounts/{id}/beneficiaries` | `accounts:read` | |
+| DELETE | `/api/v1/accounts/{id}/beneficiaries/{beneficiaryId}` | `accounts:write` or `accounts:manage` | |
+| POST | `/api/v1/accounts/{id}/beneficiaries/{beneficiaryId}/transfers` | `accounts:write` or `accounts:manage` | `Idempotency-Key` required. Pays that payee through the external-transfer rail. |
 | GET | `/api/v1/accounts/{id}/transactions` | `accounts:read` | Posting history, keyset paginated. |
 | GET | `/api/v1/accounts/{id}/statement?from&to` | `accounts:read` | JSON: opening and closing balance, totals, lines. |
 | GET | `/api/v1/accounts/{id}/statement.csv?from&to` | `accounts:read` | `text/csv` attachment, escaped against CSV injection. |
@@ -431,11 +435,12 @@ mvn -s ../maven-settings.xml verify    # + Testcontainers ITs (needs Docker)
 
 ## 8. Known limitations
 
-* **Hot spot.** `CASH_VAULT` is a single GL row and every deposit and withdrawal locks it. This is a write hot spot
-  under heavy load. A production design would shard it into sub-ledgers or post to GL asynchronously.
+* **Cash vault shards.** Deposits, withdrawals and external settlements post to one of 16 `CASH_VAULT_00`–`CASH_VAULT_15`
+  rows, chosen from the idempotency key or transfer id. The original `CASH_VAULT` row remains for older journals.
+  Reported cash is the sum of the control account and the shards. Rails stay simulated.
 * **Single currency.** Only INR is used in practice. Cross-currency postings are rejected; there is no FX.
 * **Simulated rail.** Settlement is driven by a local scheduler, with no real NEFT/IMPS integration. Bank code `FAIL`
-  or a beneficiary account ending in `0000` forces a failure.
+  or a beneficiary account ending in `0000` forces a failure. Saved payees use this same rail.
 * **Outbox delivery.** Delivery is at-least-once with no ordering guarantee across aggregates. Consumers must be
   idempotent.
 * **No interest or fees.** Interest accrual, fees and statement e-mailing are out of scope.

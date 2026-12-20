@@ -29,8 +29,8 @@ import java.util.List;
  * ACTION_REQUIRED
  *
  * Order application maintenance boundary using order/product/payment-work
- * repositories and the event publisher. No scheduler currently calls it automatically;
- * tests/operators may supply a cutoff explicitly. @Service makes it injectable and
+ * repositories and the event publisher. CommerceMaintenanceJob calls it after payment recovery
+ * so a known capture is confirmed before stock is released. Tests may still pass a cutoff. @Service makes it injectable and
  * @Transactional processes the selected batch atomically, joining a caller transaction
  * when present. Removing it would separate stock, order and work state writes.
  * An exception rolls back the batch; per-order transactions would change that behavior.

@@ -18,6 +18,7 @@ Nothing in this folder is required to start a service. Deleting `support` leaves
 | [docs/SERVICE_CATALOG.md](docs/SERVICE_CATALOG.md) | Who owns which business |
 | [docs/SERVICE_DEPENDENCIES.md](docs/SERVICE_DEPENDENCIES.md) | Who calls whom |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | End-to-end workflows |
+| [docs/SCALE_100M_DAU.md](docs/SCALE_100M_DAU.md) | How commerce and banking are shaped for large traffic |
 | [docs/architecture/PLATFORM_BLUEPRINT.md](docs/architecture/PLATFORM_BLUEPRINT.md) | API and event contract |
 | [docs/architecture/HLD.md](docs/architecture/HLD.md) | High-level design |
 | [docs/architecture/LLD.md](docs/architecture/LLD.md) | Low-level design |

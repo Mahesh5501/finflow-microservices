@@ -23,6 +23,10 @@ scrape_configs:
         labels: { service: banking-service }
       - targets: ["credit-service:18086"]
         labels: { service: credit-service }
+      - targets: ["chat-service:18087"]
+        labels: { service: chat-service }
+      - targets: ["streaming-service:18088"]
+        labels: { service: streaming-service }
 
   - job_name: prometheus
     static_configs:

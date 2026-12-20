@@ -85,6 +85,15 @@ public class CommerceOrder {
     @Column(name = "payment_transaction_id")
     private Long paymentTransactionId;
 
+    @Column(name = "carrier", length = 40)
+    private String carrier;
+
+    @Column(name = "tracking_number", length = 40)
+    private String trackingNumber;
+
+    @Column(name = "shipped_at")
+    private Instant shippedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -215,6 +224,46 @@ public class CommerceOrder {
         this.paymentTransactionId = transactionId;
     }
 
+    /**
+     * Stores the carrier and tracking number once. A blank carrier becomes FINFLOW.
+     * A blank tracking number becomes {@code FF} plus the order id, zero-padded to 10 digits.
+     */
+    public void recordShipment(String carrierInput, String trackingInput, Instant shippedAt) {
+        if (this.trackingNumber != null) {
+            throw ApiException.conflict("SHIPMENT_ALREADY_SET", "This order already has a tracking number");
+        }
+        if (shippedAt == null) {
+            throw ApiException.badRequest("Shipment time is required");
+        }
+        this.carrier = shipmentCarrier(carrierInput);
+        this.trackingNumber = shipmentTracking(orderId, trackingInput);
+        this.shippedAt = shippedAt.truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    public static String shipmentCarrier(String input) {
+        String carrier = input == null || input.isBlank() ? "FINFLOW" : input.trim().toUpperCase(Locale.ROOT);
+        if (!carrier.matches("[A-Z0-9][A-Z0-9 \\-]{0,39}")) {
+            throw ApiException.badRequest("Carrier must be 1-40 letters, digits, spaces or hyphens");
+        }
+        return carrier;
+    }
+
+    public static String shipmentTracking(Long orderId, String input) {
+        String tracking;
+        if (input == null || input.isBlank()) {
+            if (orderId == null || orderId <= 0) {
+                throw ApiException.badRequest("Order id is required to assign a tracking number");
+            }
+            tracking = "FF" + String.format(Locale.ROOT, "%010d", orderId);
+        } else {
+            tracking = input.trim().toUpperCase(Locale.ROOT);
+        }
+        if (!tracking.matches("[A-Z0-9\\-]{6,40}")) {
+            throw ApiException.badRequest("Tracking number must be 6-40 letters, digits or hyphens");
+        }
+        return tracking;
+    }
+
     public void setShippingAddress(ShippingAddress shippingAddress) {
         this.shippingAddress = shippingAddress;
     }
@@ -272,6 +321,18 @@ public class CommerceOrder {
 
     public Long getPaymentTransactionId() {
         return paymentTransactionId;
+    }
+
+    public String getCarrier() {
+        return carrier;
+    }
+
+    public String getTrackingNumber() {
+        return trackingNumber;
+    }
+
+    public Instant getShippedAt() {
+        return shippedAt;
     }
 
     public Instant getCreatedAt() {

@@ -30,7 +30,7 @@ import java.util.List;
  * Drives PENDING external transfers through the simulated rail. Each transfer is processed in its own transaction
  * under a row lock, so concurrent scheduler instances never settle/fail the same transfer twice.
  * <ul>
- *   <li>SETTLED: debit EXTERNAL_CLEARING / credit CASH_VAULT (funds leave the bank).</li>
+ *   <li>SETTLED: debit EXTERNAL_CLEARING / credit a cash-vault shard chosen from the transfer id.</li>
  *   <li>FAILED: the original journal is reversed (customer re-credited from EXTERNAL_CLEARING).</li>
  * </ul>
  */
@@ -94,7 +94,7 @@ public class ExternalTransferProcessor {
                         "SET-" + transfer.getId(), "External transfer settled (simulated rail)",
                         Channel.EXTERNAL_RAIL_SIMULATED, transfer.getCurrency(), null, SYSTEM_ACTOR, null, true,
                         List.of(PostingInstruction.debit(glAccounts.id(GlCode.EXTERNAL_CLEARING), transfer.getAmount()),
-                                PostingInstruction.credit(glAccounts.id(GlCode.CASH_VAULT), transfer.getAmount()))));
+                                PostingInstruction.credit(glAccounts.cashVaultId(transfer.getId()), transfer.getAmount()))));
                 transfer.settle(settlement.getId(), outcome.railReference(), now);
                 audit.success(SYSTEM_ACTOR, "EXTERNAL_TRANSFER_SETTLE", "EXTERNAL_TRANSFER", transfer.getId(), null);
                 log.info("External transfer settled id={}", transfer.getId());

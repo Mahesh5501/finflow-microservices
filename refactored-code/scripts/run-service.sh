@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-ALLOWED='api-gateway|identity-service|banking-service|credit-service|wallet-service|commerce-service|notification-service'
+ALLOWED='api-gateway|identity-service|banking-service|credit-service|wallet-service|commerce-service|notification-service|chat-service|streaming-service'
 
 SERVICE="${1:-}"
 if [[ -z "$SERVICE" || ! "$SERVICE" =~ ^($ALLOWED)$ ]]; then
@@ -31,6 +31,8 @@ db_for() {
     wallet-service)           echo "wallet wallet_svc ${WALLET_DB_PASSWORD}" ;;
     commerce-service)         echo "commerce commerce_svc ${COMMERCE_DB_PASSWORD}" ;;
     notification-service)     echo "notification notification_svc ${NOTIFICATION_DB_PASSWORD}" ;;
+    chat-service)             echo "chat chat_svc ${CHAT_DB_PASSWORD}" ;;
+    streaming-service)        echo "stream stream_svc ${STREAM_DB_PASSWORD}" ;;
     *)                        echo "" ;;
   esac
 }
@@ -45,6 +47,16 @@ export KAFKA_BOOTSTRAP_SERVERS=localhost:9092 SPRING_KAFKA_BOOTSTRAP_SERVERS=loc
 export IDENTITY_JWKS_URL=http://localhost:18081/.well-known/jwks.json
 export MAIL_HOST=localhost MAIL_PORT=1025 REDIS_HOST=localhost
 export DOCUMENT_STORAGE_DIR="${DOCUMENT_STORAGE_DIR:-$ROOT/.data/documents}"
+export STREAM_STORAGE_DIR="${STREAM_STORAGE_DIR:-$ROOT/.data/stream-objects}"
+if [[ "$SERVICE" == "streaming-service" ]]; then
+  export STREAM_STORAGE="${STREAM_STORAGE:-local}"
+  export MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://localhost:9000}"
+fi
+if [[ "$SERVICE" == "chat-service" ]]; then
+  export CHAT_PRESENCE="${CHAT_PRESENCE:-redis}"
+  export CHAT_REDIS_URI="${CHAT_REDIS_URI:-redis://localhost:6379}"
+  export CHAT_KAFKA_ENABLED="${CHAT_KAFKA_ENABLED:-true}"
+fi
 
 if [[ -f "$ROOT/finflow-env.sh" ]]; then
   # shellcheck disable=SC1091

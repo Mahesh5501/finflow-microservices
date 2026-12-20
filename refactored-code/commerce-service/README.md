@@ -98,6 +98,8 @@ target seller to be one of the caller's `organisationIds` claims.
 | | other `/actuator/**` | `admin:all` |
 | Docs | `/v3/api-docs`, `/swagger-ui.html` | public (disabled by default in `prod`) |
 
+**Shipment.** `POST /fulfilment/start` accepts an optional JSON body `{ "carrier", "trackingNumber" }`. A missing body uses carrier `FINFLOW` and tracking `FF` plus the order id. The customer order response includes `carrier`, `trackingNumber` and `shippedAt`. Completing an order that was never started still assigns those fields.
+
 **Pagination.** Order lists return `{ "items": [...], "nextCursor": "...", "hasMore": true }`, newest first.
 `limit` defaults to 20 (max 100). Pass `nextCursor` back as `cursor`; it is an opaque Base64URL keyset
 (`createdAt`, `orderId`), so results stay stable while new orders arrive. The old unpaged call
@@ -133,13 +135,15 @@ order can never debit twice.
 | Purpose | Wallet call | Idempotency-Key | Retried? |
 |---|---|---|---|
 | Resolve wallet | `GET /api/v1/users/{customerUserId}/wallet` | – (read) | yes |
-| Charge | `POST /api/v1/wallets/{walletId}/withdrawals` | `commerce-pay-{orderId}` | yes |
-| Refund (cancel / return complete) | `POST /api/v1/wallets/{walletId}/deposits` | `commerce-refund-{orderId}` | yes |
+| Charge | `POST /api/v1/wallets/{walletId}/payments` | `commerce-pay-{orderId}` | yes |
+| Refund (cancel / return complete) | `POST /api/v1/payments/orders/{orderId}/refunds` | `commerce-refund-{orderId}` | yes |
 
 Resilience4j: `walletService` retry (3 attempts, exponential from 250 ms) only on I/O failures
 (`ResourceAccessException`); wallet 4xx responses are business answers (declined, insufficient funds) and are
 neither retried nor counted by the `walletService` circuit breaker. A timeout after the request was sent leaves the
-order in `ACTION_REQUIRED`; `POST /pay` replays the same key safely. `X-Correlation-Id` is forwarded on every call.
+order in `ACTION_REQUIRED`; `POST /pay` replays the same key safely. A background job also asks wallet
+`GET /internal/v1/payments/orders/{orderId}` and confirms the order when the capture already exists.
+`X-Correlation-Id` is forwarded on every call.
 
 ```mermaid
 sequenceDiagram
@@ -154,7 +158,7 @@ sequenceDiagram
     API->>DB: tx1: lock products, reserve stock, insert order (PENDING_PAYMENT), payment_outbox, domain_event_outbox(order.placed), audit
     API->>W: GET /users/{id}/wallet
     W-->>API: walletId
-    API->>W: POST /wallets/{walletId}/withdrawals (Idempotency-Key: commerce-pay-{orderId})
+    API->>W: POST /wallets/{walletId}/payments (Idempotency-Key: commerce-pay-{orderId})
     alt approved
         W-->>API: 201 transactionId
         API->>DB: tx2: order CONFIRMED, payment refs, outbox(order.paid), audit
@@ -456,11 +460,10 @@ Timestamps are UTC `DATETIME(6)`.
 
 ## 10. Known limitations
 
-- `ReservationExpiryService` and `AbandonedCartCleanupService` are not scheduled; run them from an ops job until a
-  distributed lock (ShedLock) is reintroduced.
+- `CommerceMaintenanceJob` schedules reservation expiry, abandoned-cart cleanup and payment recovery under ShedLock.
 - Single currency per order (`INR` by default); no FX.
-- No partial returns or partial refunds: a completed return refunds the whole order.
-- Orders whose wallet call stays uncertain remain `ACTION_REQUIRED` until the customer retries `/pay` or the
-  reservation expires; there is no background reconciliation against wallet-service yet.
+- A completed return still refunds the whole order. The wallet API can take a smaller amount; commerce does not expose partial returns yet.
+- Uncertain charges stay `ACTION_REQUIRED` until `/pay`, the recovery job sees the capture, or the reservation expires.
+  A capture that arrives after expiry is refunded through the internal wallet API.
 - Category cache entries are evicted on writes from this instance only (Redis TTL 10 min bounds staleness).
 - Audit rows live in the service database; they are not yet shipped to a central audit store.

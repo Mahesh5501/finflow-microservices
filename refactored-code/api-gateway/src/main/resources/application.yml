@@ -190,6 +190,33 @@ spring.cloud.gateway.server.webflux:
             fallbackUri: forward:/fallback/notification
         - *getRetry
 
+    # Chat: direct conversations. The socket is a separate route so a breaker does not wrap the upgrade.
+    - id: chat
+      uri: ${chat.uri}
+      predicates:
+        - Path=/api/v1/chat/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: chatCb
+            fallbackUri: forward:/fallback/chat
+
+    - id: chat-ws
+      uri: ${chat.uri}
+      predicates:
+        - Path=/ws/chat/**
+
+    # Streaming: video catalogue and playback. No GET retry, so a failed play is not counted twice.
+    - id: streaming
+      uri: ${streaming.uri}
+      predicates:
+        - Path=/api/v1/videos/**
+      filters:
+        - name: CircuitBreaker
+          args:
+            name: streamingCb
+            fallbackUri: forward:/fallback/streaming
+
     # Commerce: catalogue, cart, coupons, orders, returns (broad prefixes last).
     - id: commerce
       uri: ${commerce.uri}
@@ -229,6 +256,10 @@ resilience4j:
         baseConfig: default
       notificationCb:
         baseConfig: default
+      chatCb:
+        baseConfig: default
+      streamingCb:
+        baseConfig: default
 
   timelimiter:
     configs:
@@ -247,3 +278,7 @@ resilience4j:
         baseConfig: default
       notificationCb:
         baseConfig: default
+      chatCb:
+        baseConfig: default
+      streamingCb:
+        timeoutDuration: 30s

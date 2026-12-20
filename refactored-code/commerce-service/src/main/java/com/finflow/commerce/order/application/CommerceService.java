@@ -9,6 +9,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import com.finflow.commerce.order.dto.CreateOrderRequest;
 import com.finflow.commerce.order.dto.OrderResponse;
+import com.finflow.commerce.order.dto.ShipmentRequest;
 import com.finflow.commerce.order.domain.CommerceOrder;
 import com.finflow.commerce.order.domain.OrderStatus;
 import com.finflow.commerce.integration.event.CommerceEventPublisher;
@@ -22,6 +23,7 @@ import com.finflow.commerce.order.persistence.CommerceOrderRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -377,6 +379,19 @@ public class CommerceService {
             Long orderId,
             List<Long> callerOrgIds
     ) {
+        return startFulfilment(orderId, callerOrgIds, null);
+    }
+
+    /**
+     * Moves a confirmed order to FULFILMENT_PENDING and assigns a tracking number.
+     * A missing body uses carrier FINFLOW and a generated tracking number.
+     */
+    @Transactional
+    public OrderResponse startFulfilment(
+            Long orderId,
+            List<Long> callerOrgIds,
+            ShipmentRequest shipment
+    ) {
 
         CommerceOrder order = requireOrder(orderId);
 
@@ -392,10 +407,14 @@ public class CommerceService {
 
         // Change the domain state.
         order.transitionTo(OrderStatus.FULFILMENT_PENDING);
+        order.recordShipment(shipment == null ? null : shipment.carrier(),
+                shipment == null ? null : shipment.trackingNumber(),
+                Instant.now());
 
         // Save the updated order.
         CommerceOrder saved = orderRepository.save(order);
-        auditService.record("ORDER_FULFILMENT_STARTED", AuditService.ORDER, orderId, "status=FULFILMENT_PENDING");
+        auditService.record("ORDER_FULFILMENT_STARTED", AuditService.ORDER, orderId,
+                "status=FULFILMENT_PENDING tracking=" + saved.getTrackingNumber());
 
         // Initialise/load the items collection while the transaction
         // is active, so response mapping can access it.
@@ -432,6 +451,9 @@ public class CommerceService {
         // Apply the domain state transition.
         OrderStatus previous = order.getStatus();
         order.transitionTo(OrderStatus.FULFILLED);
+        if (order.getTrackingNumber() == null) {
+            order.recordShipment(null, null, Instant.now());
+        }
 
         CommerceOrder saved = orderRepository.save(order);
         auditService.record("ORDER_FULFILLED", AuditService.ORDER, orderId, "from=" + previous);

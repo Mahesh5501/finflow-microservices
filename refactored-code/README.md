@@ -19,10 +19,12 @@ Each service folder is one deployable application: `pom.xml`, `Dockerfile`, `src
 | `notification-service` | Inbox. Port 18084 |
 | `banking-service` | Bank accounts and the general ledger. Port 18085 |
 | `credit-service` | Cards, billing, disputes, loans. Port 18086 |
+| `chat-service` | Direct chat and live delivery. Port 18087 |
+| `streaming-service` | Video catalogue and playback. Port 18088 |
 | `finflow-common` | Shared library. Not a running service |
 | `infra` | MySQL init, Kafka topics, Prometheus, Grafana |
 | `scripts` | Start infrastructure or one service |
-| `docker-compose.yml` | All seven services together |
+| `docker-compose.yml` | All nine services together |
 | `support` | Design notes and the combined Postman collection. The platform runs without this folder |
 
 Inside a service, Java packages follow the business capability (`ledger`, `card`, `loan`, `order`), not a second copy of the service name.
@@ -37,7 +39,7 @@ From Git Bash at the repository root, start infrastructure once, then start the 
 ./scripts/run-service.sh banking-service
 ```
 
-Allowed names: `api-gateway`, `identity-service`, `wallet-service`, `commerce-service`, `notification-service`, `banking-service`, `credit-service`.
+Allowed names: `api-gateway`, `identity-service`, `wallet-service`, `commerce-service`, `notification-service`, `banking-service`, `credit-service`, `chat-service`, `streaming-service`.
 
 The scripts create the ignored `.env` file. Local ports are MySQL 3307, Redis 6379, Kafka 9092, and Mailpit 8025.
 

@@ -84,7 +84,7 @@ class CommercePersistenceIT {
     @Test
     void flywayBaselineAppliedAndHibernateValidatesSchema() {
         assertNotNull(flyway.info().current(), "V1 baseline must be applied");
-        assertEquals("1", flyway.info().current().getVersion().getVersion());
+        assertEquals("3", flyway.info().current().getVersion().getVersion());
     }
 
     @Test

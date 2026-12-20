@@ -55,6 +55,8 @@ public interface CommerceOrderRepository
      * @param createdBefore the instant before which the orders must have been created.
      * @return the orders whose status is in the supplied collection and whose creation time is earlier than the supplied instant.
      */
+    List<CommerceOrder> findTop50ByStatusOrderByCreatedAtAsc(OrderStatus status);
+
     List<CommerceOrder> findByStatusInAndCreatedAtBefore(
             Collection<OrderStatus> statuses,
             Instant createdBefore

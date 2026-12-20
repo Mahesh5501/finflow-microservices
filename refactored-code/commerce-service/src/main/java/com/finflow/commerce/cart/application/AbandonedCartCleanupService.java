@@ -16,8 +16,7 @@ import java.util.List;
  * These carts represent abandoned browsing sessions.
  *
  * Cart application maintenance use case depending only on CartRepository.
- * It is callable by a future scheduler/operator; no scheduler is wired in the current
- * application. @Service makes it injectable and @Transactional groups entity deletes
+ * CommerceMaintenanceJob calls it on a fixed delay under a ShedLock. @Service makes it injectable and @Transactional groups entity deletes
  * and child cascade removal. Without that application boundary separate repository
  * calls may commit independently. A bulk delete would need explicit child cleanup
  * and is not equivalent to the existing entity-lifecycle operation.

@@ -2,12 +2,14 @@ package com.finflow.commerce.order.api.merchant;
 
 import com.finflow.commerce.common.CursorPage;
 import com.finflow.commerce.order.dto.OrderResponse;
+import com.finflow.commerce.order.dto.ShipmentRequest;
 import com.finflow.commerce.order.application.CommerceService;
 import com.finflow.commerce.security.AuthenticatedUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -67,11 +69,14 @@ public class MerchantOrderController {
 
     /**
      * Merchant POST asks the service to move a same-seller CONFIRMED order to
-     * FULFILMENT_PENDING in one transaction. Invalid state returns FULFIL_NOT_ALLOWED.
+     * FULFILMENT_PENDING and assign a tracking number. The body is optional.
+     * Invalid state returns FULFIL_NOT_ALLOWED.
      */
     @PostMapping("/{orderId}/fulfilment/start")
-    public OrderResponse startFulfilment(@PathVariable Long orderId, @AuthenticationPrincipal AuthenticatedUser user) {
-        return commerceService.startFulfilment(orderId, user.orgIds());
+    public OrderResponse startFulfilment(@PathVariable Long orderId,
+                                         @RequestBody(required = false) ShipmentRequest shipment,
+                                         @AuthenticationPrincipal AuthenticatedUser user) {
+        return commerceService.startFulfilment(orderId, user.orgIds(), shipment);
     }
 
     /**

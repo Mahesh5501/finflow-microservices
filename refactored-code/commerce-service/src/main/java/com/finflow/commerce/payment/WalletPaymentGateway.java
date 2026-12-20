@@ -26,11 +26,11 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * Payment adapter over wallet-service's backward-compatible integration API, called with the caller's JWT:
+ * Payment adapter over wallet-service order-scoped merchant payments, called with the caller's JWT:
  * <ul>
  *   <li>{@code GET  /api/v1/users/{userId}/wallet}</li>
- *   <li>{@code POST /api/v1/wallets/{walletId}/withdrawals} (charge, {@code Idempotency-Key: commerce-pay-{orderId}})</li>
- *   <li>{@code POST /api/v1/wallets/{walletId}/deposits} (refund, {@code Idempotency-Key: commerce-refund-{orderId}})</li>
+ *   <li>{@code POST /api/v1/wallets/{walletId}/payments} (capture, one row per order, {@code Idempotency-Key: commerce-pay-{orderId}})</li>
+ *   <li>{@code POST /api/v1/payments/orders/{orderId}/refunds} (capped refund, {@code Idempotency-Key: commerce-refund-{orderId}})</li>
  * </ul>
  * Every call is idempotent (GET, or POST with a stable per-order key that wallet dedupes), so the Resilience4j
  * retry may re-send it. Retries fire only on transport failures ({@link ResourceAccessException}); HTTP 4xx/5xx
@@ -89,9 +89,9 @@ public class WalletPaymentGateway implements PaymentGateway {
             if (!wallet.currency().equalsIgnoreCase(request.currencyCode())) {
                 return PaymentResult.declined("CURRENCY_MISMATCH");
             }
-            TransactionView tx = withdraw(wallet.walletId(), toWalletMoney(request.amount()),
-                    request.idempotencyKey(), request.accessToken());
-            return PaymentResult.approved(wallet.walletId(), tx.id());
+            CaptureView capture = capture(wallet.walletId(), request);
+            Long journalId = capture.captureJournalId() != null ? capture.captureJournalId() : capture.paymentId();
+            return PaymentResult.approved(wallet.walletId(), journalId);
         } catch (WalletDeclineException ex) {
             return PaymentResult.declined(ex.code());
         } catch (RestClientResponseException ex) {
@@ -114,9 +114,10 @@ public class WalletPaymentGateway implements PaymentGateway {
             if (walletId == null) {
                 walletId = getOwnWallet(request.customerUserId(), request.accessToken()).walletId();
             }
-            TransactionView tx = deposit(walletId, toWalletMoney(request.amount()),
+            RefundView refund = refundOrder(request.orderId(), toWalletMoney(request.amount()),
                     request.idempotencyKey(), request.accessToken());
-            return PaymentResult.approved(walletId, tx.id());
+            Long journalId = refund.journalId() != null ? refund.journalId() : refund.refundId();
+            return PaymentResult.approved(walletId, journalId);
         } catch (WalletDeclineException ex) {
             return PaymentResult.declined(ex.code());
         } catch (RestClientResponseException ex) {
@@ -146,33 +147,55 @@ public class WalletPaymentGateway implements PaymentGateway {
         }
     }
 
-    private TransactionView withdraw(Long walletId, BigDecimal amount, String idempotencyKey, String accessToken) {
+    private CaptureView capture(Long walletId, PaymentChargeRequest request) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("orderId", String.valueOf(request.orderId()));
+        body.put("amount", toWalletMoney(request.amount()));
+        if (request.merchantOrgId() != null) {
+            body.put("merchantOrgId", request.merchantOrgId());
+        }
+        body.put("description", "Commerce order " + request.orderId());
         try {
             return resilient(() -> walletRestClient.post()
-                    .uri("/api/v1/wallets/{walletId}/withdrawals", walletId)
-                    .header(HttpHeaders.AUTHORIZATION, bearer(accessToken))
-                    .header(PaymentConfig.IDEMPOTENCY_KEY_HEADER, idempotencyKey)
+                    .uri("/api/v1/wallets/{walletId}/payments", walletId)
+                    .header(HttpHeaders.AUTHORIZATION, bearer(request.accessToken()))
+                    .header(PaymentConfig.IDEMPOTENCY_KEY_HEADER, request.idempotencyKey())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("amount", amount))
+                    .body(body)
                     .retrieve()
-                    .body(TransactionView.class));
+                    .body(CaptureView.class));
         } catch (RestClientResponseException ex) {
-            if (ex.getStatusCode().value() == 422) {
+            if (ex.getStatusCode().value() == 422 || ex.getStatusCode().value() == 409) {
                 throw new WalletDeclineException(readCode(ex));
             }
             throw ex;
         }
     }
 
-    private TransactionView deposit(Long walletId, BigDecimal amount, String idempotencyKey, String accessToken) {
-        return resilient(() -> walletRestClient.post()
-                .uri("/api/v1/wallets/{walletId}/deposits", walletId)
-                .header(HttpHeaders.AUTHORIZATION, bearer(accessToken))
-                .header(PaymentConfig.IDEMPOTENCY_KEY_HEADER, idempotencyKey)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("amount", amount))
-                .retrieve()
-                .body(TransactionView.class));
+    private RefundView refundOrder(Long orderId, BigDecimal amount, String idempotencyKey, String accessToken) {
+        if (orderId == null) {
+            throw new WalletDeclineException("ORDER_ID_REQUIRED");
+        }
+        Map<String, Object> body = Map.of(
+                "amount", amount,
+                "reason", "Commerce refund",
+                "refundReference", idempotencyKey
+        );
+        try {
+            return resilient(() -> walletRestClient.post()
+                    .uri("/api/v1/payments/orders/{orderId}/refunds", String.valueOf(orderId))
+                    .header(HttpHeaders.AUTHORIZATION, bearer(accessToken))
+                    .header(PaymentConfig.IDEMPOTENCY_KEY_HEADER, idempotencyKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(RefundView.class));
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 422 || ex.getStatusCode().value() == 409) {
+                throw new WalletDeclineException(readCode(ex));
+            }
+            throw ex;
+        }
     }
 
     /**
@@ -233,7 +256,10 @@ public class WalletPaymentGateway implements PaymentGateway {
     public record WalletView(Long walletId, Long userId, String currency) {
     }
 
-    public record TransactionView(Long id, Long walletId) {
+    public record CaptureView(Long paymentId, Long walletId, Long captureJournalId) {
+    }
+
+    public record RefundView(Long refundId, Long walletId, Long journalId) {
     }
 
     private static final class WalletDeclineException extends RuntimeException {

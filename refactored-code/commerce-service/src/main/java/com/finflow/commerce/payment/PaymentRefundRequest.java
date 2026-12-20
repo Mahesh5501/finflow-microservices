@@ -16,6 +16,7 @@ public record PaymentRefundRequest(
         Long walletId,
         BigDecimal amount,
         String idempotencyKey,
-        String accessToken
+        String accessToken,
+        Long orderId
 ) {
 }

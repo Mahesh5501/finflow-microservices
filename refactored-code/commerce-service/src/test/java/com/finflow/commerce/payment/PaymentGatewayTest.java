@@ -32,12 +32,12 @@ class PaymentGatewayTest {
     @Test
     void chargeForwardsBearerAndStableKeyAndMapsReferences() {
         expectWallet("INR");
-        server.expect(requestTo("http://wallet.test/api/v1/wallets/70/withdrawals"))
+        server.expect(requestTo("http://wallet.test/api/v1/wallets/70/payments"))
                 .andExpect(method(HttpMethod.POST)).andExpect(header("Authorization", "Bearer token"))
                 .andExpect(header("Idempotency-Key", "commerce-pay-1"))
-                .andExpect(content().json("{\"amount\":20.00}"))
-                .andRespond(withSuccess("{\"id\":80,\"walletId\":70}", MediaType.APPLICATION_JSON));
-        assertThat(gateway.charge(charge())).isEqualTo(PaymentResult.approved(70L, 80L));
+                .andExpect(content().json("{\"orderId\":\"1\",\"amount\":20.00,\"merchantOrgId\":10}"))
+                .andRespond(withSuccess("{\"paymentId\":80,\"walletId\":70,\"captureJournalId\":81}", MediaType.APPLICATION_JSON));
+        assertThat(gateway.charge(charge())).isEqualTo(PaymentResult.approved(70L, 81L));
         server.verify();
     }
 
@@ -51,7 +51,7 @@ class PaymentGatewayTest {
     @Test
     void businessRejectionIsDeclinedButServerErrorRemainsUncertain() {
         expectWallet("INR");
-        server.expect(requestTo("http://wallet.test/api/v1/wallets/70/withdrawals"))
+        server.expect(requestTo("http://wallet.test/api/v1/wallets/70/payments"))
                 .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY).contentType(MediaType.APPLICATION_JSON)
                         .body("{\"code\":\"INSUFFICIENT_BALANCE\"}"));
         assertThat(gateway.charge(charge())).isEqualTo(PaymentResult.declined("INSUFFICIENT_BALANCE"));
@@ -66,13 +66,13 @@ class PaymentGatewayTest {
 
     @Test
     void refundUsesRecordedWalletAndStableKey() {
-        server.expect(requestTo("http://wallet.test/api/v1/wallets/70/deposits"))
+        server.expect(requestTo("http://wallet.test/api/v1/payments/orders/1/refunds"))
                 .andExpect(method(HttpMethod.POST)).andExpect(header("Authorization", "Bearer token"))
                 .andExpect(header("Idempotency-Key", "commerce-refund-1"))
-                .andExpect(content().json("{\"amount\":20.00}"))
-                .andRespond(withSuccess("{\"id\":81,\"walletId\":70}", MediaType.APPLICATION_JSON));
+                .andExpect(content().json("{\"amount\":20.00,\"refundReference\":\"commerce-refund-1\"}"))
+                .andRespond(withSuccess("{\"refundId\":90,\"walletId\":70,\"journalId\":81}", MediaType.APPLICATION_JSON));
         assertThat(gateway.refund(new PaymentRefundRequest(900L, 70L, new BigDecimal("20.00"),
-                "commerce-refund-1", "Bearer token"))).isEqualTo(PaymentResult.approved(70L, 81L));
+                "commerce-refund-1", "Bearer token", 1L))).isEqualTo(PaymentResult.approved(70L, 81L));
         server.verify();
     }
 
@@ -100,10 +100,10 @@ class PaymentGatewayTest {
         assertThat(approval.simulated()).isTrue();
         assertThat(approval.walletId()).isNull();
         assertThat(approval.walletTransactionId()).isNull();
-        assertThat(PaymentResult.approved(70L, 80L).simulated()).isFalse();
+        assertThat(PaymentResult.approved(70L, 81L).simulated()).isFalse();
         assertThat(mock.charge(new PaymentChargeRequest(900L, BigDecimal.TEN, "INR", "key", null,
-                PaymentOutcome.UNCERTAIN)).outcome()).isEqualTo(PaymentOutcome.UNCERTAIN);
-        PaymentResult refund = mock.refund(new PaymentRefundRequest(900L, 70L, BigDecimal.TEN, "key", null));
+                1L, 10L, PaymentOutcome.UNCERTAIN)).outcome()).isEqualTo(PaymentOutcome.UNCERTAIN);
+        PaymentResult refund = mock.refund(new PaymentRefundRequest(900L, 70L, BigDecimal.TEN, "key", null, 1L));
         assertThat(refund.outcome()).isEqualTo(PaymentOutcome.APPROVED);
         assertThat(refund.simulated()).isTrue();
         assertThat(refund.walletId()).isEqualTo(70L);
@@ -118,6 +118,6 @@ class PaymentGatewayTest {
     }
 
     private static PaymentChargeRequest charge() {
-        return new PaymentChargeRequest(900L, new BigDecimal("20.00"), "INR", "commerce-pay-1", "token", null);
+        return new PaymentChargeRequest(900L, new BigDecimal("20.00"), "INR", "commerce-pay-1", "token", 1L, 10L, null);
     }
 }

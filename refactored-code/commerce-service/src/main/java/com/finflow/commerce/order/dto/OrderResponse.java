@@ -26,6 +26,9 @@ public record OrderResponse(
         Long paymentWalletId, // Wallet used for payment, when available.
         Long paymentTransactionId, // Wallet transaction ID, when available.
         Instant createdAt, // Time at which the order was created.
+        String carrier, // Carrier assigned when the order is shipped. Null until then.
+        String trackingNumber, // Tracking number the customer uses after the merchant ships.
+        Instant shippedAt, // When the tracking number was assigned.
         List<OrderItemResponse> items // All purchased items represented as response DTOs.
 ) {
 
@@ -48,6 +51,9 @@ public record OrderResponse(
                 order.getPaymentWalletId(),
                 order.getPaymentTransactionId(),
                 order.getCreatedAt(),
+                order.getCarrier(),
+                order.getTrackingNumber(),
+                order.getShippedAt(),
                 order.getItems().stream().map(OrderItemResponse::from).toList() // Convert every OrderItem entity into an OrderItemResponse. toList() creates the resulting list.
         );
     }

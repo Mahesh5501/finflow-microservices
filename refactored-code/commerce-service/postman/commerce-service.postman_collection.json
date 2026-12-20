@@ -924,7 +924,7 @@
                 "pay"
               ]
             },
-            "description": "Settles PENDING_PAYMENT / ACTION_REQUIRED orders. Wallet Idempotency-Key is commerce-pay-{orderId}, so retries never double-debit."
+            "description": "Settles PENDING_PAYMENT / ACTION_REQUIRED orders via POST /wallets/{id}/payments. Wallet Idempotency-Key is commerce-pay-{orderId}; capture is also unique on orderId."
           },
           "event": [
             {
@@ -962,7 +962,7 @@
                 "cancel"
               ]
             },
-            "description": "Releases stock; a CONFIRMED order is refunded to the wallet (commerce-refund-{orderId})."
+            "description": "Releases stock; a CONFIRMED order is refunded through POST /payments/orders/{orderId}/refunds (commerce-refund-{orderId}), capped at the captured amount."
           },
           "event": [
             {

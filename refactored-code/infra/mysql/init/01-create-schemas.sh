@@ -24,5 +24,7 @@ create_schema commerce      commerce_svc      "${COMMERCE_DB_PASSWORD:-}"
 create_schema notification  notification_svc  "${NOTIFICATION_DB_PASSWORD:-}"
 create_schema account  account_svc  "${ACCOUNT_DB_PASSWORD:-}"
 create_schema credit        lending_svc        "${LENDING_DB_PASSWORD:-}"
+create_schema chat          chat_svc           "${CHAT_DB_PASSWORD:-}"
+create_schema stream        stream_svc         "${STREAM_DB_PASSWORD:-}"
 
 mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "FLUSH PRIVILEGES;"

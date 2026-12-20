@@ -1,8 +1,36 @@
 # FinFlow project status
 
-Last assessed: **2026-12-19 (Asia/Calcutta)**; runtime files stay at the repository root, notes live in `support`.
+Last assessed: **2026-12-20 (Asia/Calcutta)**; chat service and streaming service.
 
-## Latest progress checkpoint - 2026-12-19 (Folder split)
+## Latest progress checkpoint - 2026-12-20 (Chat and streaming)
+
+- **Chat:** `chat-service` on port 18087, schema `chat`. Direct conversations, message history, read position, WebSocket `/ws/chat`, memory or Redis presence, optional Kafka topic `chat.messages`.
+- **Streaming:** `streaming-service` on port 18088, schema `stream`. Upload, publish, catalogue search and playback. Bytes go to a local directory or MinIO (`STREAM_STORAGE=minio`).
+- **Identity:** customer and admin roles also receive `chat:read`, `chat:write`, `stream:read`, `stream:write`.
+- **Gateway:** `/api/v1/chat/**`, `/ws/chat/**`, `/api/v1/videos/**`.
+- **Tests (Java 21, `-s refactored-code/maven-settings.xml`):** chat `ChatFlowTest` 1 test, 0 failures (two users, live socket, idempotent send, history, read, outsider 404). Streaming `StreamFlowTest` 1 test, 0 failures (draft hidden, publish, search, playback bytes, view count 1). Identity `PermissionResolverTest` 6 tests, 0 failures. Banking `BeneficiaryServiceTest` 3 tests, 0 failures. Commerce `CommerceOrderShipmentTest` 3 tests, 0 failures. Compose file parses. Full Docker stack and the other service suites were not re-run.
+- **Compose:** a fresh MySQL volume is required before the new schemas exist. `./scripts/init-env.sh` adds chat, stream and MinIO secrets to an existing `.env`.
+
+## Previous checkpoint - 2026-12-20 (Saved payees and shipment tracking)
+
+- **Scope:** `refactored-code` banking-service and commerce-service. Existing `/api/v1` money and order paths are unchanged.
+- **Banking:** a customer can save up to 20 payees on an active account (`V4__beneficiaries.sql`) and pay one with `Idempotency-Key`. Payment calls the existing external transfer, so the simulated rail, limits and refund cap rules stay where they were. Responses mask the payee account number.
+- **Commerce:** starting fulfilment stores carrier, tracking number and shipped time (`V3__order_shipment.sql`). A missing body uses carrier `FINFLOW` and tracking `FF` plus the order id. Completing an order that skipped start still assigns a tracking number. The order response includes those fields.
+- **Checks:** Java 21 `mvn -B -DskipTests test-compile` BUILD SUCCESS for banking-service (93 main files) and commerce-service (115 main files), using `refactored-code/maven-settings.xml`. That compiles the new tests and does not run them.
+- **Tests:** not run. Proposed: `mvn -B -Dtest=BeneficiaryServiceTest test` in banking-service; `mvn -B -Dtest=CommerceOrderShipmentTest test` in commerce-service.
+- **Still later:** a storefront, reviews, wishlist, bill pay, fixed deposits, real payment rails, chat and streaming.
+
+## Previous checkpoint - 2026-12-20 (Commerce and banking hardening)
+
+- **Scope:** `refactored-code` only. Root services outside that folder were not edited.
+- **Commerce:** checkout and refund call wallet order capture and capped refunds (`commerce-pay-{orderId}`, `commerce-refund-{orderId}`). `PaymentRecoveryJob` confirms `ACTION_REQUIRED` from the wallet internal API and refunds a capture that lands after expiry. `CommerceMaintenanceJob` runs recovery, reservation expiry and abandoned-cart cleanup under ShedLock (`V2__shedlock.sql`).
+- **Wallet:** `GET/POST /internal/v1/payments/orders/{orderId}` with `X-Internal-Token` for that recovery path. Customer capture and merchant refund rules are unchanged. `LedgerService.lock` flushes before a pessimistic refresh so a later posting in the same transaction sees the earlier balance.
+- **Banking:** deposits, withdrawals and external settlement credit or debit one of 16 `CASH_VAULT_00`–`CASH_VAULT_15` rows (`V3__cash_vault_shards.sql`). Rails stay simulated.
+- **Docs:** `support/docs/SCALE_100M_DAU.md`. Architecture and the two service READMEs match these paths.
+- **Tests (Java 21, `-s refactored-code/maven-settings.xml`):** commerce `mvn -B -Dtest=PaymentGatewayTest test` — 6 tests, 0 failures. Wallet `mvn -B -Dtest=RefundCapTest test` failed first (6 errors, `INSUFFICIENT_BALANCE`, available 0 after top-up in the same transaction). After the flush-before-refresh change, the same command passed: 6 tests, 0 failures. Banking `mvn -B -Dtest=LedgerServiceTest test` — 11 tests, 0 failures. Full suites, MySQL, and a load test were not run.
+- **Still later:** chat and streaming services, real payment rails, a measured load test.
+
+## Previous checkpoint - 2026-12-19 (Folder split)
 
 - **Runtime, unchanged:** the seven service directories, `finflow-common`, `infra`, `scripts`, `docker-compose.yml`, and each service `README.md` plus `postman` collection.
 - **Moved into `support/`:** root design docs, project status, database notes, the combined Postman guide, and the extra markdown and diagrams that used to sit inside api-gateway, commerce, identity, and wallet.

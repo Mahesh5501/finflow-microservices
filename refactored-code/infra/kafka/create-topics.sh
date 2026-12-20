@@ -14,6 +14,8 @@ TOPICS=(
   credit.events
   wallet.events
   commerce.events
+  chat.messages
+  stream.events
 )
 
 for topic in "${TOPICS[@]}"; do

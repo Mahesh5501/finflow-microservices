@@ -10,8 +10,8 @@
 #
 # Host ports
 #   Gateway 18080 | identity 18081 | wallet 18082 | commerce 18083 | notification 18084
-#   account 18085 | credit 18086
-#   MySQL 3307 | Redis 6379 | Kafka 9092 | Mailpit UI 8025 | Prometheus 9090 | Grafana 3000
+#   account 18085 | credit 18086 | chat 18087 | streaming 18088
+#   MySQL 3307 | Redis 6379 | Kafka 9092 | MinIO 9000 | Mailpit UI 8025 | Prometheus 9090 | Grafana 3000
 
 name: finflow
 
@@ -26,6 +26,7 @@ volumes:
   finflow-documents:
   finflow-prometheus-data:
   finflow-grafana-data:
+  finflow-minio-data:
 
 # ---------------------------------------------------------------- shared blocks
 x-app: &app
@@ -74,6 +75,8 @@ services:
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
       ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
       LENDING_DB_PASSWORD: ${LENDING_DB_PASSWORD:?}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?}
+      STREAM_DB_PASSWORD: ${STREAM_DB_PASSWORD:?}
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--transaction-isolation=READ-COMMITTED"]
     volumes:
       - finflow-mysql-data:/var/lib/mysql
@@ -100,6 +103,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: finflow-minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports: ["9000:9000", "9001:9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?run scripts/init-env.sh}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run scripts/init-env.sh}
+    volumes:
+      - finflow-minio-data:/data
+    networks: [finflow-net]
 
   kafka:
     image: apache/kafka:3.8.1
@@ -318,6 +334,62 @@ services:
       <<: *app-health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18084 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
 
+  chat-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: chat-service/Dockerfile
+    image: finflow/chat-service
+    container_name: chat-service
+    profiles: ["apps"]
+    ports: ["18087:18087"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/chat
+      DB_USERNAME: chat_svc
+      DB_PASSWORD: ${CHAT_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/chat
+      SPRING_DATASOURCE_USERNAME: chat_svc
+      SPRING_DATASOURCE_PASSWORD: ${CHAT_DB_PASSWORD:?}
+      CHAT_PRESENCE: redis
+      CHAT_REDIS_URI: redis://redis:6379
+      CHAT_KAFKA_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on: *app-deps
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18087 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  streaming-service:
+    <<: *app
+    build:
+      context: .
+      dockerfile: streaming-service/Dockerfile
+    image: finflow/streaming-service
+    container_name: streaming-service
+    profiles: ["apps"]
+    ports: ["18088:18088"]
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:mysql://mysql:3306/stream
+      DB_USERNAME: stream_svc
+      DB_PASSWORD: ${STREAM_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/stream
+      SPRING_DATASOURCE_USERNAME: stream_svc
+      SPRING_DATASOURCE_PASSWORD: ${STREAM_DB_PASSWORD:?}
+      STREAM_STORAGE: minio
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      MINIO_BUCKET: finflow-videos
+    depends_on:
+      <<: *app-deps
+      minio:
+        condition: service_started
+    healthcheck:
+      <<: *app-health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18088 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
   api-gateway:
     <<: *app
     build:
@@ -337,6 +409,8 @@ services:
       NOTIFICATION_URI: http://notification-service:18084
       BANKING_URI: http://banking-service:18085
       CREDIT_URI: http://credit-service:18086
+      CHAT_URI: http://chat-service:18087
+      STREAMING_URI: http://streaming-service:18088
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
     depends_on:
       redis:

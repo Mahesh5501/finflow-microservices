@@ -35,8 +35,23 @@ public class SecurityConfig {
     }
 
     @Bean
+    public InternalTokenFilter internalTokenFilter(
+            ObjectMapper objectMapper,
+            @Value("${finflow.security.internal-token:}") String internalToken
+    ) {
+        return new InternalTokenFilter(internalToken, objectMapper);
+    }
+
+    @Bean
     public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter jwtAuthFilter) {
         var registration = new FilterRegistrationBean<>(jwtAuthFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<InternalTokenFilter> internalTokenFilterRegistration(InternalTokenFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
     }
@@ -45,6 +60,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthFilter jwtAuthFilter,
+            InternalTokenFilter internalTokenFilter,
             ObjectMapper objectMapper
     ) throws Exception {
         http
@@ -62,6 +78,7 @@ public class SecurityConfig {
                                 "/swagger-ui.html",
                                 "/swagger-ui/**"
                         ).permitAll()
+                        .requestMatchers("/internal/**").hasAuthority(InternalTokenFilter.AUTHORITY)
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll()
                 )
@@ -73,7 +90,8 @@ public class SecurityConfig {
                                 response, objectMapper, HttpStatus.FORBIDDEN, "FORBIDDEN",
                                 "Missing required permission"))
                 )
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(internalTokenFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(jwtAuthFilter, InternalTokenFilter.class);
         return http.build();
     }
 

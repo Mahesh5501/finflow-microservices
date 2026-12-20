@@ -25,7 +25,7 @@ flowchart LR
     Wallet --> WDB[(wallet schema)]
     Commerce --> CDB[(commerce schema)]
     Notification --> NDB[(notification schema)]
-    Commerce -->|WalletPaymentGateway HTTP + caller JWT| Wallet
+    Commerce -->|order capture and capped refund + internal reconcile| Wallet
     Wallet -->|Fetch public JWKS| Identity
     Commerce -->|Fetch public JWKS| Identity
     Notification -->|Fetch public JWKS| Identity
@@ -40,7 +40,7 @@ Commerce uses feature-first api -> application -> persistence/domain packages; o
 ## Design review
 
 1. Lending-service owns cards and loans. The four earlier card prototypes have been removed from the repository.
-2. Prioritize recovery for uncertain Commerce payments. The Commerce domain-event relay publishes business events, while payment work is persisted separately in payment_outbox. Add bounded reconciliation for pending payments, retain the original Wallet idempotency key, and verify state transitions under retry and concurrent cancellation.
+2. Uncertain commerce payments stay ACTION_REQUIRED. PaymentRecoveryJob reads the wallet capture by order id and confirms the order, or refunds a capture that lands after reservation expiry. The charge key remains commerce-pay-{orderId}.
 3. Measure the Account ledger's shared GL row contention before changing the posting model. A load check should track p95 posting latency, lock wait time and reconciliation under concurrent deposits and withdrawals.
 4. Add gateway integration checks for route precedence and coverage. The wallet lookup, identity audit, card limit requests and card payment lookup should be exercised through the gateway with their actual permission requirements.
 
@@ -81,7 +81,7 @@ Standalone Commerce testing now has an explicit local profile: loopback bind, JW
 
 ### Events and notifications
 
-Commerce publishes ORDER_PAID, ORDER_CANCELLED, ORDER_EXPIRED, ORDER_FULFILLED, RETURN_COMPLETED through CommerceEventPublisher. Default is logging; enabled Kafka publisher sends JSON keyed by orderId, topic commerce.events, three partitions/one replica. Producer send completion is ignored. Publication is not backed by a durable domain-event outbox; payment_outbox serves a different purpose.
+Commerce publishes ORDER_PAID, ORDER_CANCELLED, ORDER_EXPIRED, ORDER_FULFILLED, RETURN_COMPLETED through CommerceEventPublisher. The domain-event outbox relay is the Kafka path (at-least-once, consumers dedupe on eventId). payment_outbox tracks the wallet charge for that order; it is not the domain-event log. Cash movements in banking hit one of 16 vault shards. See SCALE_100M_DAU.md.
 
 Notification conditional @EnableKafka/config/listener accepts JSON into a locally duplicated CommerceDomainEvent record (type headers disabled, trusted packages '*'). Dispatcher checks (eventType,orderId), commits a PENDING NotificationRecord, then delivers via MailChannel outside that transaction and updates SENT/FAILED/DEAD. Bounded retry job polls FAILED rows. MailChannel remains a log stub (optional force-fail for tests); no recipient email lookup/provider yet. Inbox APIs filter by JWT subject and require notifications:read/write.
 

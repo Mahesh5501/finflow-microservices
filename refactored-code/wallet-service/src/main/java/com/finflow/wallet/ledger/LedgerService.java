@@ -61,6 +61,8 @@ public class LedgerService {
     @Transactional(propagation = Propagation.MANDATORY)
     public Map<Long, Wallet> lock(Collection<Long> accountIds) {
         Map<Long, Wallet> locked = new LinkedHashMap<>();
+        // Flush first so a refresh in this same transaction reloads our own credits, not the pre-flush balance.
+        entityManager.flush();
         for (Long id : new TreeSet<>(accountIds)) {
             Wallet wallet = entityManager.find(Wallet.class, id);
             if (wallet == null) {

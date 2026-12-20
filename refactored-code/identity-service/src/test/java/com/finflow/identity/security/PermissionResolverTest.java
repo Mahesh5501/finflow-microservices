@@ -24,7 +24,7 @@ class PermissionResolverTest {
     private static final Set<String> CUSTOMER = Set.of(
             "profile:read", "profile:write", "accounts:read", "accounts:write", "cards:read", "cards:write",
             "loans:read", "loans:write", "wallet:read", "wallet:write", "commerce:read", "commerce:write",
-            "notifications:read", "notifications:write");
+            "notifications:read", "notifications:write", "chat:read", "chat:write", "stream:read", "stream:write");
 
     private static final Set<String> CUSTOMER_READ = Set.of(
             "profile:read", "accounts:read", "cards:read", "loans:read", "wallet:read", "commerce:read", "notifications:read");

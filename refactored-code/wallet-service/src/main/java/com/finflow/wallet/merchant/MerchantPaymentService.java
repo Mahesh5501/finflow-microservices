@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
 
 /**
  * Commerce payment capture (DR wallet / CR MERCHANT_SETTLEMENT) and refunds (DR MERCHANT_SETTLEMENT / CR wallet).
@@ -40,6 +42,7 @@ public class MerchantPaymentService {
     private final OutboxWriter outbox;
     private final AuditService audit;
     private final String merchantPermission;
+    private final String managePermission;
 
     public MerchantPaymentService(
             WalletPaymentRepository paymentRepository,
@@ -59,6 +62,7 @@ public class MerchantPaymentService {
         this.outbox = outbox;
         this.audit = audit;
         this.merchantPermission = properties.getSecurity().getMerchantPermission();
+        this.managePermission = properties.getSecurity().getManagePermission();
     }
 
     @Transactional
@@ -142,6 +146,23 @@ public class MerchantPaymentService {
         audit.record(caller.actor(), "PAYMENT_REFUND", "PAYMENT", String.valueOf(payment.getId()), AuditService.SUCCESS,
                 "refundId=" + refund.getId() + " amount=" + amount);
         return toRefundResponse(refund, payment, posted.balanceAfter(payment.getWalletId()), false);
+    }
+
+    /**
+     * Platform refund used when commerce expired a reservation after the wallet had already captured.
+     * The caller is the internal token, not a customer. Refunds stay capped at the captured amount.
+     */
+    @Transactional
+    public RefundResponse refundAsPlatform(String orderId, String idempotencyKey) {
+        AuthenticatedUser platform = new AuthenticatedUser(
+                0L, null, List.of("SYSTEM"), List.of(managePermission), List.of(), AuthenticatedUser.STATUS_ACTIVE);
+        return refund(orderId, platform, new RefundRequest(null, "reservation expired after capture", idempotencyKey),
+                idempotencyKey);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<PaymentResponse> findCaptured(String orderId) {
+        return paymentRepository.findByOrderId(orderId).map(payment -> PaymentResponse.from(payment, null, true));
     }
 
     @Transactional(readOnly = true)

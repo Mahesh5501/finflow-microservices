@@ -165,7 +165,7 @@ public class TransactionService {
         JournalEntry journal = ledger.post(JournalRequest.of(JournalType.DEPOSIT, References.next("DEP"),
                 narrative(request.narrative(), staff ? "Cash deposit at branch" : "Simulated self-service deposit"),
                 channel, currency, key, caller.actorId(), List.of(
-                        PostingInstruction.debit(glAccounts.id(GlCode.CASH_VAULT), amount),
+                        PostingInstruction.debit(glAccounts.cashVaultId(key), amount),
                         PostingInstruction.credit(account.getId(), amount))));
         log.info("Deposit posted journal={} account={} channel={}", journal.getId(),
                 Masking.account(account.getAccountNumber()), channel);
@@ -181,7 +181,7 @@ public class TransactionService {
                 narrative(request.narrative(), staff ? "Cash withdrawal at branch" : "Simulated cash withdrawal"),
                 staff ? Channel.BRANCH_CASH : Channel.SELF_SERVICE_SIMULATED, currency, key, caller.actorId(), List.of(
                         PostingInstruction.debit(account.getId(), amount, FundsCheck.STANDARD, LimitCategory.WITHDRAWAL),
-                        PostingInstruction.credit(glAccounts.id(GlCode.CASH_VAULT), amount))));
+                        PostingInstruction.credit(glAccounts.cashVaultId(key), amount))));
         log.info("Withdrawal posted journal={} account={}", journal.getId(), Masking.account(account.getAccountNumber()));
         return toTransactionResponse(journal, account, null);
     }

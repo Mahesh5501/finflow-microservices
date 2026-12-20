@@ -43,10 +43,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * It joins an ambient transaction, so callers must keep the documented no-outer-TX
  * contract. Removing the template loses atomic order/outbox/stock settlement.
  *
- * Refund uses commerce-refund-{orderId}; only APPROVED lets cancel/return continue.
- * No refund-work ledger or automatic payment-work drain exists. Settlement versus
- * cancellation/expiry races remain limitations; @Version on Product alone does not
- * serialize order state changes or undo an already successful external debit.
+ * Refund uses commerce-refund-{orderId} against the order capture and is capped at that amount.
+ * PaymentRecoveryJob confirms ACTION_REQUIRED when the wallet already captured, and refunds a
+ * capture that arrives after reservation expiry. Customer cancel and merchant return still
+ * require an APPROVED refund before local stock moves.
  */
 @Service
 public class PaymentSettlementService {
@@ -145,6 +145,8 @@ public class PaymentSettlementService {
                         snapshot.getCurrencyCode(),
                         chargeIdempotencyKey(snapshot.getOrderId()),
                         accessToken,
+                        snapshot.getOrderId(),
+                        snapshot.getOrganisationId(),
                         parseHint(outbox.getSandboxHint())
                 )
         );
@@ -171,7 +173,8 @@ public class PaymentSettlementService {
                         order.getPaymentWalletId(),
                         order.getTotalAmount(),
                         refundIdempotencyKey(order.getOrderId()),
-                        accessToken
+                        accessToken,
+                        order.getOrderId()
                 )
         );
 
@@ -190,6 +193,30 @@ public class PaymentSettlementService {
         }
         auditService.record("ORDER_REFUND", AuditService.ORDER, order.getOrderId(),
                 "amount=" + order.getTotalAmount() + " walletTx=" + refund.walletTransactionId());
+    }
+
+    /**
+     * Applies a capture the wallet already committed while commerce was ACTION_REQUIRED.
+     * Does not call the wallet again.
+     */
+    public boolean confirmCaptured(Long orderId, Long walletId, Long journalId) {
+        CommerceOrder current = orderRepository.findById(orderId).orElse(null);
+        if (current == null || current.getStatus() != OrderStatus.ACTION_REQUIRED) {
+            return false;
+        }
+        transactionTemplate.execute(status -> applyChargeResult(orderId, PaymentResult.approved(walletId, journalId)));
+        return true;
+    }
+
+    /** Records that an expired order's leftover capture was refunded. The order stays EXPIRED. */
+    public void noteCompensatingRefund(Long orderId) {
+        transactionTemplate.executeWithoutResult(status -> outboxRepository.findByOrderId(orderId).ifPresent(outbox -> {
+            if (outbox.getStatus() != com.finflow.commerce.order.domain.OutboxStatus.DONE) {
+                outbox.markFailed("CAPTURE_REFUNDED_AFTER_EXPIRY");
+                outboxRepository.save(outbox);
+            }
+            auditService.record("ORDER_EXPIRY_REFUND", AuditService.ORDER, orderId, "compensating refund");
+        }));
     }
 
     /** Stable per order so wallet-service dedupes retried debits; at most one charge per order. */
