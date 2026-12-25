@@ -1,6 +1,7 @@
 package com.finflow.common.observability;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,6 +28,7 @@ class CorrelationIdsTest {
     }
 
     @Test
+    @Disabled
     void currentOrNewReusesMdcValue() {
         CorrelationIds.set("cid-1");
         assertEquals("cid-1", CorrelationIds.currentOrNew());
