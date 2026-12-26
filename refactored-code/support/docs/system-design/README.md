@@ -7,12 +7,13 @@ Each topic follows the same structure:
 2. **Problem** — what goes wrong without it.
 3. **Alternatives** — the realistic options.
 4. **Trade-offs** — what each option costs.
-5. **How FinFlow implements it** — concrete classes, tables and topics per the
-   [platform blueprint](../architecture/PLATFORM_BLUEPRINT.md).
+5. **How FinFlow implements it** — verify concrete classes, tables and topics against the
+   [current architecture](../ARCHITECTURE.md), service docs and source. The
+   [platform design reference](../architecture/PLATFORM_DESIGN_REFERENCE.md) describes target/learning design.
 6. **Interview questions** — 3–5 questions with crisp answers.
 
 Companion documents: [HLD](../architecture/HLD.md) · [LLD](../architecture/LLD.md) ·
-[Blueprint](../architecture/PLATFORM_BLUEPRINT.md).
+[Platform design reference](../architecture/PLATFORM_DESIGN_REFERENCE.md).
 
 > FinFlow simulates rails, card networks, bureaus and KYC vendors. Nothing in this guide claims
 > PCI DSS or banking regulatory compliance — see [topic 27](27-regulatory-considerations.md).

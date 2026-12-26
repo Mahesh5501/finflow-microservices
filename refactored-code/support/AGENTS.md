@@ -3,7 +3,7 @@
 ## Start and finish each development session
 
 1. Read this AGENTS.md and [PROJECT_STATUS.md](PROJECT_STATUS.md) before meaningful development. Reuse instructions/context already loaded in this session unless there is evidence they changed. Use the latest checkpoint and feature/issue status to resume; do not repeat completed work or the initial repository assessment.
-2. Read applicable nested instructions and preserve unrelated changes. Use Git only when it answers a concrete change-review/checkpoint question; it is not a prerequisite for starting or answering a request. Read only task-relevant classes, dependencies and documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for affected workflows, [docs/DECISIONS.md](docs/DECISIONS.md) for relevant decisions, and [DATABASE_DESIGN.md](DATABASE_DESIGN.md) for persistence changes. Avoid repository-wide scans unless a concrete unresolved question requires one.
+2. Read applicable nested instructions and preserve unrelated changes. Use Git only when it answers a concrete change-review/checkpoint question; it is not a prerequisite for starting or answering a request. Read only task-relevant classes, dependencies and documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for affected workflows, [docs/DECISIONS.md](docs/DECISIONS.md) for relevant decisions, and [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md) for persistence changes. Avoid repository-wide scans unless a concrete unresolved question requires one.
 3. When `.codegraph/` exists, use CodeGraph **before** searching or reading implementation code. Use `codegraph_explore` with this repository's absolute `projectPath`, or `codegraph explore "<symbols or question>"`. Trace controller -> service -> repository/entity and integrations; class existence and comments do not prove implementation.
 4. Treat code and executed checks as evidence. Existing `docs/02-hld`, `docs/03-lld`, and `docs/SystemDesign` include target designs and educational material, not a completion checklist.
 5. Natural language is the default; apply the relevant .agents/skills/ workflow without requiring a command. `$start-project`, `$save-progress` and the other skill names remain optional shortcuts.
@@ -30,7 +30,7 @@
 
 - After every meaningful completed development task, update PROJECT_STATUS.md overall and the affected service sections with actual completed/partial/pending progress, service names, important changed files/components and responsibilities, tests executed with exact commands/results (or not run and why), blockers and the next logical task. Preserve unaffected service progress; repository-only setup can be recorded as shared work.
 - Make a small update to affected status entries and a concise dated checkpoint. Record important files/components, executed checks/results, remaining work and the next task. Include Git baseline/uncommitted details when relevant and already known or needed for a save/review; do not run Git solely to fill a routine progress entry. Preserve earlier verification evidence and unresolved issues; do not present historical tests as newly executed.
-- Update docs/ARCHITECTURE.md only when architecture or component workflows materially change; docs/SERVICE_DEPENDENCIES.md only when communication/dependencies change; docs/SERVICE_CATALOG.md only when service ownership/technology/entry points change; docs/DECISIONS.md only for a significant technical decision; DATABASE_DESIGN.md only for relevant persistence changes.
+- Update docs/ARCHITECTURE.md only when architecture or component workflows materially change; docs/SERVICE_DEPENDENCIES.md only when communication/dependencies change; docs/SERVICE_CATALOG.md only when service ownership/technology/entry points change; docs/DECISIONS.md only for a significant technical decision; docs/DATABASE_DESIGN.md only for relevant persistence changes.
 - After a meaningful task is completed and verified, record progress immediately rather than waiting for end of day. If verification is blocked, record partial work and the actual blocker. Do not rewrite documentation unnecessarily or update it after each tiny intermediate edit. Routine progress updates are part of the task: perform them without interrupting implementation for permission. Do not invent progress, results or decisions.
 
 - Skills describe reusable procedures; PROJECT_STATUS.md records task progress. Automatically refine an existing skill only when a concrete workflow improvement is established, not after every implementation task. Preserve the five existing skills and natural-language invocation.
@@ -44,7 +44,7 @@
 
 ## Actual technology baseline
 
-- Seven independent platform services plus the `finflow-common` library. No root aggregator. Install `finflow-common` locally before building a service.
+- Nine independent platform services plus the `finflow-common` library. No root aggregator. Install `finflow-common` locally before building a service.
 - Java 21; Spring Boot parent 3.5.6 in every service.
 - Gateway: Spring Cloud BOM 2025.0.3, Gateway WebFlux, reactive Redis, OAuth2 resource server, Resilience4j, Actuator/Prometheus/Brave, optional Lombok (narrow use).
 - Other services: Spring MVC, Security, Data JPA, Jakarta Validation, MySQL runtime, H2 tests; JJWT 0.12.6. Identity uses Redis; commerce/notification use optional Spring Kafka.

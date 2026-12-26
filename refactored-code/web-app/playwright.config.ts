@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// Expects the backend (./scripts/run-local-stack.sh) and `npm run dev` to be running.
+// Expects the backend (../start.sh) and `npm run dev` to be running.
 export default defineConfig({
   testDir: "./e2e",
   timeout: 240_000,

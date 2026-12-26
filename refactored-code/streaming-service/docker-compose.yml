@@ -1,0 +1,60 @@
+name: finflow
+
+services:
+  streaming-service:
+    restart: unless-stopped
+    networks: [finflow-net]
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build:
+      context: ..
+      dockerfile: streaming-service/Dockerfile
+    image: finflow/streaming-service
+    container_name: streaming-service
+    ports: ["18088:18088"]
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx128m -XX:+ExitOnOutOfMemoryError"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      IDENTITY_JWKS_URL: http://identity-service:18081/.well-known/jwks.json
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?run start.sh or start.cmd}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      DB_URL: jdbc:mysql://mysql:3306/stream
+      DB_USERNAME: stream_svc
+      DB_PASSWORD: ${STREAM_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/stream
+      SPRING_DATASOURCE_USERNAME: stream_svc
+      SPRING_DATASOURCE_PASSWORD: ${STREAM_DB_PASSWORD:?}
+      STREAM_STORAGE: ${STREAM_STORAGE:-local}
+      STREAM_STORAGE_DIR: /var/lib/finflow/stream
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+      MINIO_BUCKET: finflow-videos
+      STREAM_KAFKA_ENABLED: "true"
+    volumes:
+      - finflow-stream-objects:/var/lib/finflow/stream
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18088 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+networks:
+  finflow-net:
+    external: true
+    name: finflow-net
+
+volumes:
+  finflow-stream-objects:
+    name: finflow_finflow-stream-objects

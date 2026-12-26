@@ -5,11 +5,14 @@
 A fresh clone needs only Docker Desktop (or Docker Engine with Compose v2) and internet access for the first build. Java, Maven, Node and bash are not needed on the machine: secrets, builds and runtimes all happen in containers.
 
 ```bash
-./start.sh        # Linux, macOS, Git Bash
-start.cmd         # Windows Command Prompt or PowerShell
+./start.sh                  # Linux, macOS, Git Bash
+start.cmd                   # Windows Command Prompt or PowerShell
+./start.sh identity-service # infrastructure + one app only
+start.cmd identity-service
+./start.sh --stop           # stop FinFlow containers; keep data
 ```
 
-The first run builds every image (10 to 20 minutes). Then open http://localhost:8080. The staff login is `BOOTSTRAP_EMPLOYEE_EMAIL` / `BOOTSTRAP_EMPLOYEE_PASSWORD` in the generated `.env`. Stop with `docker compose --profile apps down` (add `-v` to wipe all data). Give Docker at least 8 GB of memory.
+With no service argument, the launcher builds and starts the full stack. With a service name, it starts shared infrastructure and only that app; start any required peer with another `start.sh <service-name>` command. The first full build takes 10–20 minutes. Open http://localhost:8080; staff bootstrap credentials are in the generated `.env`. `--stop` stops running FinFlow containers without removing containers or data volumes. Give Docker at least 8 GB of memory for the full stack.
 
 ## Develop
 
@@ -36,26 +39,36 @@ Each service folder is one deployable application: `pom.xml`, `Dockerfile`, `src
 | `streaming-service` | Video catalogue and playback. Port 18088 |
 | `finflow-common` | Shared library. Not a running service |
 | `web-app` | React web app for every product. Container port 8080 (nginx), dev port 5173. Talks only to the gateway |
-| `infra` | MySQL init, Kafka topics, Prometheus, Grafana |
-| `scripts` | Start infrastructure or one service |
-| `docker-compose.yml` | All nine services together |
+| `infrastructure/docker-compose.yml` | Shared MySQL, Redis, Kafka, Mailpit; optional Prometheus and Grafana |
+| `<service>/docker-compose.yml` | One independently launchable app on the shared network |
+| `start.sh`, `start.cmd` | Start all apps, start one app, or stop the running stack |
+| `init-env.sh` | Internal launcher helper that creates local secrets on first start |
 | `support` | Design notes and the combined Postman collection. The platform runs without this folder |
 
 Inside a service, Java packages follow the business capability (`ledger`, `card`, `loan`, `order`), not a second copy of the service name.
 
-## Run one service
+## Shared infrastructure
 
-From Git Bash at the repository root, start infrastructure once, then start the service you want. Repeat the second command in another terminal for each extra service.
+`kafka-init` is a one-shot setup container, not another application service. It creates the Kafka topics and dead-letter topics required by the platform; the broker has automatic topic creation disabled. MinIO is different: it is an optional profile for streaming storage. Streaming defaults to its persistent local Docker volume, so MinIO does not start in the normal stack.
+
+Prometheus and Grafana are also opt-in so the default stack uses fewer resources. After `.env` has been created by either launcher, start monitoring from the repository root with:
 
 ```bash
-./scripts/run-infra.sh
-./scripts/run-service.sh identity-service
-./scripts/run-service.sh banking-service
+docker compose --env-file .env -p finflow --profile observability -f infrastructure/docker-compose.yml up -d prometheus grafana
 ```
 
-Allowed names: `api-gateway`, `identity-service`, `wallet-service`, `commerce-service`, `notification-service`, `banking-service`, `credit-service`, `chat-service`, `streaming-service`.
+The existing Prometheus scrape/alert files and Grafana provisioning/dashboard files are loaded when this profile is enabled.
 
-The scripts create the ignored `.env` file. Local ports are MySQL 3307, Redis 6379, Kafka 9092, and Mailpit 8025.
+## Run a selected app
+
+The same launcher starts shared infrastructure and the selected app. App-to-app peers remain independent, so launch each required peer explicitly.
+
+```bash
+./start.sh identity-service
+./start.sh banking-service
+```
+
+Use any app name from the layout table. The launcher creates or updates the ignored `.env`; local infrastructure ports are MySQL 3307, Redis 6379, Kafka 9092, and Mailpit 8025.
 
 ## One system, four products
 
@@ -66,32 +79,17 @@ Everyone uses the same login. The gateway is the only door. The map is [support/
 | Bank | Banking and credit | Bank ledger. Cards and loans post onto it |
 | Shop | Commerce and wallet | Wallet. Checkout does not spend the savings account |
 | Chat | Chat | None |
-| Watch | Streaming | None. Video bytes go to a Docker volume, or to MinIO with `STREAM_STORAGE=minio` and `--profile minio` |
+| Watch | Streaming | None. Video bytes go to a Docker volume by default. For MinIO, set `STREAM_STORAGE=minio` in `.env`, then run `docker compose --env-file .env -p finflow --profile minio -f infrastructure/docker-compose.yml up -d minio` |
 
 Deposits, external transfers, the credit bureau, and the card network are simulated. No real payment rail is called. The inbox is notification-service. It is not a separate product.
 
-| Command | What starts |
-|---|---|
-| `./scripts/run-bank.sh` | Gateway, identity, wallet, notifications, banking, credit |
-| `./scripts/run-commerce.sh` | Gateway, identity, wallet, notifications, commerce |
-| `./scripts/run-all.sh` | All nine services and the web app |
-
-## Run all services together
-
-`./start.sh` (above) or `./scripts/run-all.sh` both run `docker compose --profile apps up -d --build`. The web app is `http://localhost:8080`, the gateway `http://localhost:18080`. Direct service ports are in the table above.
-
-On a laptop that cannot build nine images, run the services as small JVMs on the host instead. This builds the jars, starts the infrastructure, and waits until every service is healthy. Logs go to `.data/logs`.
-
-```bash
-./scripts/run-local-stack.sh          # add --skip-build after the first run; --stop to stop
-cd web-app && npm install && npm run dev   # http://localhost:5173
-```
+Start the full platform with `./start.sh` or `start.cmd`. The gateway is at http://localhost:18080; the web app is at http://localhost:8080. For web hot reload, use `cd web-app && npm install && npm run dev` after starting the needed backend apps.
 
 See [web-app/README.md](web-app/README.md) for the screens and the browser test.
 
 ## Test the APIs
 
-Each service has its own collection under `<service>/postman`. The combined collection, which calls every platform service through the gateway, is [support/postman/README.md](support/postman/README.md).
+Service-specific Postman collections are available for selected services. The existing combined seven-service workflow is documented in [support/postman/README.md](support/postman/README.md).
 
 ## Which document to read
 

@@ -1,0 +1,158 @@
+name: finflow
+
+networks:
+  finflow-net:
+    name: finflow-net
+
+volumes:
+  finflow-mysql-data:
+    name: finflow_finflow-mysql-data
+  finflow-redis-data:
+    name: finflow_finflow-redis-data
+  finflow-kafka-data:
+    name: finflow_finflow-kafka-data
+  finflow-prometheus-data:
+    name: finflow_finflow-prometheus-data
+  finflow-grafana-data:
+    name: finflow_finflow-grafana-data
+  finflow-minio-data:
+    name: finflow_finflow-minio-data
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: finflow-mysql
+    restart: unless-stopped
+    ports: ["3307:3306"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run start.sh or start.cmd}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+      WALLET_DB_PASSWORD: ${WALLET_DB_PASSWORD:?}
+      COMMERCE_DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
+      LENDING_DB_PASSWORD: ${LENDING_DB_PASSWORD:?}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?}
+      STREAM_DB_PASSWORD: ${STREAM_DB_PASSWORD:?}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--transaction-isolation=READ-COMMITTED"]
+    volumes:
+      - finflow-mysql-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    networks: [finflow-net]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: finflow-redis
+    restart: unless-stopped
+    ports: ["6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - finflow-redis-data:/data
+    networks: [finflow-net]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: finflow-minio
+    profiles: ["minio"]
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports: ["9000:9000", "9001:9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?run start.sh or start.cmd}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run start.sh or start.cmd}
+    volumes:
+      - finflow-minio-data:/data
+    networks: [finflow-net]
+
+  kafka:
+    image: apache/kafka:3.8.1
+    container_name: finflow-kafka
+    restart: unless-stopped
+    ports: ["9092:9092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - finflow-kafka-data:/var/lib/kafka/data
+    networks: [finflow-net]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 25s
+
+  kafka-init:
+    image: apache/kafka:3.8.1
+    container_name: finflow-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    environment:
+      BOOTSTRAP: kafka:29092
+    volumes:
+      - ./kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    tmpfs: [/etc/kafka/secrets, /mnt/shared/config, /var/lib/kafka/data]
+    networks: [finflow-net]
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: finflow-mailpit
+    restart: unless-stopped
+    ports: ["8025:8025", "1025:1025"]
+    networks: [finflow-net]
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.1.0
+    container_name: finflow-prometheus
+    restart: unless-stopped
+    ports: ["9090:9090"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - finflow-prometheus-data:/prometheus
+    networks: [finflow-net]
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:11.4.0
+    container_name: finflow-grafana
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run start.sh or start.cmd}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - finflow-grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [finflow-net]

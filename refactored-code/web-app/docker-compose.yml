@@ -1,0 +1,25 @@
+name: finflow
+
+services:
+  web-app:
+    build:
+      context: .
+    image: finflow/web-app
+    container_name: web-app
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    networks: [finflow-net]
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+networks:
+  finflow-net:
+    external: true
+    name: finflow-net

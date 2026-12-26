@@ -37,9 +37,9 @@ Zipkin/Tempo for traces.
 ## How FinFlow implements it
 
 - Every service exposes `/actuator/prometheus` (Micrometer); Prometheus scrapes `finflow-services` every 15 s with a
-  `service` label (`infra/prometheus/prometheus.yml`), 7-day retention.
-- Grafana is provisioned (`infra/grafana/provisioning`) with the Prometheus datasource and dashboard
-  `infra/grafana/dashboards/finflow-overview.json`.
+  `service` label (`infrastructure/prometheus/prometheus.yml`), 7-day retention.
+- Grafana is provisioned (`infrastructure/grafana/provisioning`) with the Prometheus datasource and dashboard
+  `infrastructure/grafana/dashboards/finflow-overview.json`.
 
 RED per service (PromQL):
 
@@ -52,7 +52,7 @@ histogram_quantile(0.95, sum by (service, le) (rate(http_server_requests_seconds
 USE: `jvm_memory_used_bytes`, `jvm_threads_live_threads`, `hikaricp_connections_active` / `_pending`,
 `process_cpu_usage`, Kafka consumer lag (`kafka_consumer_fetch_manager_records_lag_max`).
 
-Alert rules (`infra/prometheus/alerts.yml`):
+Alert rules (`infrastructure/prometheus/alerts.yml`):
 
 | Alert | Expression summary | For | Severity |
 |---|---|---|---|

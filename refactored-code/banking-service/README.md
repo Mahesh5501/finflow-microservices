@@ -377,25 +377,13 @@ The `prod` profile, which the Docker image enables, has **no secret defaults**. 
 
 The commands below assume the repo root is your working directory.
 
-### Standalone
-
-```bash
-docker compose up -d mysql kafka   # shared infra (MySQL on :3307)
-# One-off, as root: CREATE DATABASE account; CREATE USER 'account_svc'@'%' IDENTIFIED BY 'finflow';
-#                   GRANT ALL ON account.* TO 'account_svc'@'%';
-cd banking-service
-source ../finflow-env.sh
-mvn -s ../maven-settings.xml spring-boot:run
-```
-
 ### Docker
 
 ```bash
-cd banking-service
-docker build -t finflow/banking-service .
-# or from the repo root
-docker compose up -d banking-service
+./start.sh banking-service
 ```
+
+Run from the repository root. This starts shared infrastructure and the banking-service container; start any required peer with another `./start.sh <service-name>` command.
 
 The image is multi-stage: Maven + JDK 21 for the build, then a JRE 21 runtime. It runs as non-root uid `10001`, and
 its `HEALTHCHECK` probes `/actuator/health/liveness`.

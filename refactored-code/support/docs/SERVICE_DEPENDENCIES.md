@@ -1,6 +1,6 @@
 # Actual service dependencies
 
-Platform routes for the seven services. These are documented implementation facts, not freshly exercised integration guarantees. See [ARCHITECTURE.md](ARCHITECTURE.md) for sequences and [PROJECT_STATUS.md](../PROJECT_STATUS.md) for verification/risks.
+Runtime communication among the nine platform services. These are documented implementation facts, not freshly exercised integration guarantees. See [ARCHITECTURE.md](ARCHITECTURE.md) for sequences and [PROJECT_STATUS.md](../PROJECT_STATUS.md) for verification/risks.
 
 | Caller/producer -> provider/consumer | Mechanism / contract | State and impact when changing |
 |---|---|---|

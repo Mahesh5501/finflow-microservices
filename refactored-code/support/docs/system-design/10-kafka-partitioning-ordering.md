@@ -42,7 +42,7 @@ correctness decision, not just a performance one.
 | `wallet.events` | `walletId` | per wallet |
 | `commerce.events` | `orderId` | per order |
 
-- `kafka-init` (`infra/kafka/create-topics.sh`) creates each topic with **3 partitions** (compose) and a matching
+- `kafka-init` (`infrastructure/kafka/create-topics.sh`) creates each topic with **3 partitions** (compose) and a matching
   `.DLT` with the same partition count, so the dead-letter recoverer can keep the original partition.
 - `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`: a typo in a topic name fails loudly.
 - Producer (outbox relay): `acks=all`, `enable.idempotence=true`, key = `outbox_events.message_key`.

@@ -2,9 +2,13 @@
 
 The original core-service assessment was recorded on 2026-11-07. For the current ports and runtime boundaries, use the [service catalog](SERVICE_CATALOG.md) and [service dependencies](SERVICE_DEPENDENCIES.md). The short map of all nine services is [architecture/SYSTEM_MAP.md](architecture/SYSTEM_MAP.md). The [platform HLD](architecture/HLD.md) covers the bank and shop in more detail. Diagrams below this line still describe that earlier core.
 
+## Local Compose deployment
+
+Shared infrastructure is defined in `infrastructure/docker-compose.yml`; every deployable app, including the web app, has its own self-contained `<app>/docker-compose.yml`. The app files use the shared `finflow` project and external `finflow-net`, so independently started services can resolve peers by service name. The root `start.sh` and `start.cmd` launch infrastructure and requested services in a safe order. App Compose files do not declare app-to-app `depends_on`; required HTTP and Kafka runtime contracts remain as documented below and in [SERVICE_DEPENDENCIES.md](SERVICE_DEPENDENCIES.md).
+
 ## Repository and technology
 
-Eleven independent Maven applications, all `com.finflow:*-service:0.0.1-SNAPSHOT` (gateway artifact `api-gateway`), Java 21 and Spring Boot 3.5.6. No root POM, shared library, service-discovery server or frontend was found.
+Nine independent Java services use Maven, Java 21 and Spring Boot 3.5.6, alongside the shared `finflow-common` library and the React `web-app`. There is no root Maven aggregator or service-discovery server.
 
 Service ownership, ports and entry points are maintained in [SERVICE_CATALOG.md](SERVICE_CATALOG.md). The actual communication/contract impact matrix is in [SERVICE_DEPENDENCIES.md](SERVICE_DEPENDENCIES.md); sequences and runtime behaviour remain here.
 
@@ -67,7 +71,7 @@ Wallet lifecycle statuses ACTIVE / BLOCKED / CLOSED exist in the domain (money m
 
 ### Commerce feature architecture (2026-11-11)
 
-Commerce is a feature-first modular monolith: catalogue, cart, order, payment, returns and coupon own their implementation; customer/merchant HTTP adapters stay separate. See the current [package map](../commerce-service/PACKAGE-STRUCTURE.md), [source-traced feature flows](../commerce-service/COMMERCE_SERVICE_ARCHITECTURE.md) and [move inventory](../commerce-service/docs/FEATURE-FIRST-REFACTOR.md). Older status entries describe previous layouts and scheduler configurations.
+Commerce is a feature-first modular monolith: catalogue, cart, order, payment, returns and coupon own their implementation; customer/merchant HTTP adapters stay separate. See the current [package map](services/commerce/PACKAGE-STRUCTURE.md), [source-traced feature flows](services/commerce/COMMERCE_SERVICE_ARCHITECTURE.md) and [move inventory](services/commerce/FEATURE-FIRST-REFACTOR.md). Older status entries describe previous layouts and scheduler configurations.
 
 Catalogue controllers call CatalogueService with ProductMapper/repositories. Marketplace product reads span sellers and require ACTIVE products; merchant writes require org access. CacheConfig activates Redis-backed category caching; membership is checked before cache lookup, and the DTO supports the existing serializer. No ProductService/CategoryService split was necessary. CartService keeps owner/seller buckets and exposes a merged view with live prices; one-seller checkout snapshots lines, places/pays an order, then clears that seller separately.
 
@@ -77,7 +81,7 @@ PaymentGateway is the renamed existing port; wallet/simulated property values an
 
 Customer pay/cancel/return requires ownership; seller fulfilment/return decisions require org access. Confirmed cancellation refunds before a local stock/status transaction. Returns require FULFILLED -> REQUESTED -> seller decision -> refund -> restock/COMPLETED; original orders stay FULFILLED. Merchant-token refunds may fail the wallet's owner-only checks. Cart replay/edit races, return duplication and settlement/cancel/expiry/refund coordination remain open. Maintenance services are callable, but no scheduler/ShedLock configuration is currently wired; POM dependencies and TTL hints alone do not activate jobs.
 
-Standalone Commerce testing now has an explicit local profile: loopback bind, JWT validation disabled, configured user/org principal and simulated payments. Default/integrated startup still validates JWTs; re-enable by removing local or overriding commerce.security.jwt-validation-enabled=true. Existing org/owner checks remain. See [Commerce README](../commerce-service/README.md). Health skips disabled Identity/Wallet integrations in local mode; MySQL/Redis settings are unchanged. Automatic cart seller inference now reads lazy items inside a short transaction. Obsolete migration scripts/backups/scaffolding and PaymentSimulator were removed after the completed refactor.
+Standalone Commerce testing now has an explicit local profile: loopback bind, JWT validation disabled, configured user/org principal and simulated payments. Default/integrated startup still validates JWTs; re-enable by removing local or overriding commerce.security.jwt-validation-enabled=true. Existing org/owner checks remain. See [Commerce README](../../commerce-service/README.md). Health skips disabled Identity/Wallet integrations in local mode; MySQL/Redis settings are unchanged. Automatic cart seller inference now reads lazy items inside a short transaction. Obsolete migration scripts/backups/scaffolding and PaymentSimulator were removed after the completed refactor.
 
 ### Events and notifications
 
@@ -131,7 +135,7 @@ GETs require `wallet:read`; POSTs require `wallet:write`. Owner checks are addit
 
 ### Commerce
 
-The current routes use `/api/v1/customer/**` and `/api/v1/merchant/**`, preserved by this package refactor. The complete [HTTP surface and flow guide](../commerce-service/COMMERCE_SERVICE_ARCHITECTURE.md#preserved-http-surface) lists methods, paths and security boundaries. Catalogue, cart, customer orders/returns and merchant products/categories/coupons/orders/returns retain the original JSON and Idempotency-Key contracts. GET /api/v1/** requires commerce:read and mutations commerce:write; ownership/org checks also apply. The dependency-health API is currently protected by commerce:read. Audience package names alone do not establish a stronger permission model.
+The current routes use `/api/v1/customer/**` and `/api/v1/merchant/**`, preserved by this package refactor. The complete [HTTP surface and flow guide](services/commerce/COMMERCE_SERVICE_ARCHITECTURE.md#preserved-http-surface) lists methods, paths and security boundaries. Catalogue, cart, customer orders/returns and merchant products/categories/coupons/orders/returns retain the original JSON and Idempotency-Key contracts. GET /api/v1/** requires commerce:read and mutations commerce:write; ownership/org checks also apply. The dependency-health API is currently protected by commerce:read. Audience package names alone do not establish a stronger permission model.
 
 ### Notification and gateway
 
@@ -154,9 +158,9 @@ JWT protects /api/v1/** except listed public POST auth routes; public JWKS/OPTIO
 
 ## Persistence, build and deployment
 
-See [DATABASE_DESIGN.md](../DATABASE_DESIGN.md) for all 22 mapped tables. Main schemas use localhost:3307 and Hibernate update, open-in-view false. H2 test schemas use MySQL mode/create-drop. No migrations were found.
+See [DATABASE_DESIGN.md](DATABASE_DESIGN.md) for all 22 mapped tables. Main schemas use localhost:3307 and Hibernate update, open-in-view false. H2 test schemas use MySQL mode/create-drop. No migrations were found.
 
-Compose: MySQL 8.4 host 3307, Redis 7.4-alpine host 6379, Kafka 3.8.1 single-node KRaft host 9092; finflow-net. mysql-data/redis-data are external named volumes. Only wallet-service is in apps profile and points JWKS to host.docker.internal:18081. Kafka advertises localhost; full container-to-container Kafka use needs listener configuration.
+Compose: shared MySQL 8.4, Redis 7.4-alpine, Kafka 3.8.1 single-node KRaft and Mailpit start by default. Prometheus and Grafana are available through the opt-in `observability` profile in `infrastructure/docker-compose.yml`. Each app has an independent Compose file on `finflow-net`; the gateway and services use container DNS names for runtime links. MinIO remains opt-in.
 
 Each Dockerfile builds with Maven/JDK21, skips tests, and runs Temurin21 JRE as non-root uid10001. Four modules include Maven wrappers configured for Maven 3.10.0; commerce has no wrapper. Gateway/identity/wallet .mvn/maven.config automatically select local maven-settings.xml, mirroring all repositories to Maven Central; commerce has the settings file but no automatic selector, and notification has neither settings file nor selector. The identity settings comment identifies avoiding company Nexus 401 errors as the reason. Docker contexts exclude these settings/wrappers and test sources. No CI/CD manifests were found. Postman environment/collections and Python generators support manual flows; not executed during this assessment.
 

@@ -4,7 +4,7 @@ Import the collection for the service you want to test. Each file includes a dir
 
 | Collection | Port | Suggested starting point |
 |---|---:|---|
-| [Combined E2E (all 7 platform services)](FinFlow-Combined-E2E.postman_collection.json) | 18080 | Run folders `00` → `06` in order through `api-gateway` |
+| [Combined E2E (seven-service workflow)](FinFlow-Combined-E2E.postman_collection.json) | 18080 | Covers the existing gateway workflows; chat and streaming are not in this collection. Run folders `00` → `06` in order |
 | [api-gateway](../../api-gateway/postman/api-gateway.postman_collection.json) | 18080 | Health and Edge, then Routed requests with each target service running |
 | [identity-service](../../identity-service/postman/identity-service.postman_collection.json) | 18081 | Register, verify email, then log in |
 | [wallet-service](../../wallet-service/postman/wallet-service.postman_collection.json) | 18082 | Create or open a wallet, then top up |

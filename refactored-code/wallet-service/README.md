@@ -60,11 +60,8 @@ Other paths:
 ## 3. Run & Test
 
 ```bash
-# Start local infrastructure (MySQL, Redis, Kafka) from repo root
-./scripts/run-infra.sh
-
-# Run wallet-service standalone
-./scripts/run-service.sh wallet-service
+# Start local infrastructure and wallet-service from repo root
+./start.sh wallet-service
 
 # Run tests (Java 21)
 cd wallet-service

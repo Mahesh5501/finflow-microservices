@@ -50,7 +50,7 @@ The only unused piece is the Kafka topic `stream.events`. Compose creates it. Th
 From `refactored-code`:
 
 ```bash
-./scripts/run-all.sh
+./start.sh
 ```
 
-If MySQL was created before the chat and stream schemas existed, recreate the volume once with `docker compose down -v`, then start again.
+The launcher preserves data volumes when stopping the stack. Do not remove a database volume unless you intentionally want to erase its data.

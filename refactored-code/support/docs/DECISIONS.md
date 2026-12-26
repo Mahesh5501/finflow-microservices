@@ -2,6 +2,14 @@
 
 Assessment date: 2026-11-07. These are observations of code/configuration, **not newly approved architecture decisions**. Where intent cannot be established, it is explicitly unknown. Broader target-design proposals remain in 02-hld, 03-lld and SystemDesign.
 
+## 2026-12-26 — separate local Compose files by app
+
+Approved: shared infrastructure lives in `infrastructure/docker-compose.yml`; each app has its own self-contained Compose file and joins the external `finflow-net`. Small common container settings are repeated in app files to avoid an extra `extends` file. The root `start.sh` and `start.cmd` launchers start infrastructure before requested apps rather than relying on cross-app `depends_on`. Named data volumes retain their existing Docker names. This allows running one app independently or connecting separately launched apps on the shared network without changing their APIs or runtime contracts.
+
+## 2026-12-26 — make observability opt-in
+
+Approved: Prometheus and Grafana use the `observability` Compose profile rather than starting with every app by default. This lowers the default local stack's resource use while retaining monitoring on demand. Start them from the repository root, after `.env` exists, with `docker compose --env-file .env -p finflow --profile observability -f infrastructure/docker-compose.yml up -d prometheus grafana`. Prometheus scrape/alert configuration and Grafana provisioning/dashboard files remain required when the profile is used.
+
 ## 2026-12-20 — keep nine services
 
 The platform is one login and four products (bank, shop, chat, watch). No running service was merged or removed.

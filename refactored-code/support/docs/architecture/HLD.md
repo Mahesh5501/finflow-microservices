@@ -1,7 +1,9 @@
 # FinFlow Digital Banking Platform — High-Level Design (HLD)
 
-> Source of truth for contracts: [`PLATFORM_BLUEPRINT.md`](PLATFORM_BLUEPRINT.md). If this document and the
-> blueprint disagree, the blueprint wins and this file must be updated.
+> Target high-level design; this is not the source of truth for current code. For implemented behavior, use
+> [`../ARCHITECTURE.md`](../ARCHITECTURE.md), [`../SERVICE_CATALOG.md`](../SERVICE_CATALOG.md), and
+> [`../SERVICE_DEPENDENCIES.md`](../SERVICE_DEPENDENCIES.md). The intended platform design is in
+> [`PLATFORM_DESIGN_REFERENCE.md`](PLATFORM_DESIGN_REFERENCE.md).
 > Low-level design (per-service components, ER diagrams, sequences): [`LLD.md`](LLD.md).
 > Interview/design guide: [`../system-design/README.md`](../system-design/README.md).
 
@@ -151,7 +153,7 @@ flowchart TB
 flowchart TB
     subgraph host["Developer host - docker compose project finflow, network finflow-net"]
         direction TB
-        mysql["mysql:8.4<br/>host 3307 to 3306<br/>init: infra/mysql/init"]
+        mysql["mysql:8.4<br/>host 3307 to 3306<br/>init: infrastructure/mysql/init"]
         redis["redis:7.4-alpine<br/>6379, AOF on"]
         kafka["apache/kafka:3.8.1 KRaft<br/>9092 external, 29092 internal"]
         kinit["kafka-init<br/>create-topics.sh, one-shot"]
@@ -184,7 +186,7 @@ healthcheck, a 768 MB memory limit, `-XX:MaxRAMPercentage=75` and JSON log rotat
 
 | Concern | Compose decision |
 |---|---|
-| Secrets | Only from `.env` (git-ignored) created by `scripts/init-env.sh`; `${VAR:?}` makes compose fail fast if missing |
+| Secrets | Only from `.env` (git-ignored) created by the root `init-env.sh` helper; `${VAR:?}` makes compose fail fast if missing |
 | Schema isolation | `01-create-schemas.sh` creates one schema + one least-privilege user per service |
 | MySQL isolation level | `--transaction-isolation=READ-COMMITTED` (locks are explicit where needed) |
 | Kafka topics | `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`; topics + `.DLT` created by `kafka-init` (3 partitions, 7 d retention; DLT 30 d) |
@@ -334,9 +336,9 @@ sequenceDiagram
 
 | Signal | Implementation |
 |---|---|
-| Metrics | Micrometer → `/actuator/prometheus` on all 7 services; Prometheus scrapes every 15 s (`infra/prometheus/prometheus.yml`) |
-| Dashboards | Grafana provisioned datasource + `infra/grafana/dashboards/finflow-overview.json` (RED per service, JVM, circuit breakers) |
-| Alerts | `infra/prometheus/alerts.yml`: `ServiceDown`, `High5xxRate` (>5 %), `HighP95Latency` (>1 s), `CircuitBreakerOpen`, `JvmHeapPressure` (>90 %) |
+| Metrics | Micrometer → `/actuator/prometheus` on all 7 services; Prometheus scrapes every 15 s (`infrastructure/prometheus/prometheus.yml`) |
+| Dashboards | Grafana provisioned datasource + `infrastructure/grafana/dashboards/finflow-overview.json` (RED per service, JVM, circuit breakers) |
+| Alerts | `infrastructure/prometheus/alerts.yml`: `ServiceDown`, `High5xxRate` (>5 %), `HighP95Latency` (>1 s), `CircuitBreakerOpen`, `JvmHeapPressure` (>90 %) |
 | Logs | JSON-file driver; pattern includes `%X{correlationId}` and trace IDs; masking of secrets/PII |
 | Tracing | `micrometer-tracing-bridge-brave` (trace/span IDs in MDC); correlation ID propagated over REST and Kafka headers |
 | Health | `/actuator/health` used by compose healthchecks (liveness/readiness groups in Kubernetes) |

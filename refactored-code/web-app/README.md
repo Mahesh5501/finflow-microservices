@@ -7,7 +7,9 @@ React (Vite + TypeScript) front end for every FinFlow product. The browser talks
 In Docker, `../start.sh` (or `../start.cmd`) builds this app into an nginx image and serves it on http://localhost:8080. nginx forwards `/api` and `/ws` to the gateway container. For development with hot reload:
 
 ```bash
-../scripts/run-local-stack.sh   # or the Compose stack; the gateway must be on :18080
+../start.sh                     # start the full backend and web app, or start backend peers individually
+../start.sh api-gateway
+../start.sh identity-service
 npm install
 npm run dev                     # http://localhost:5173
 ```

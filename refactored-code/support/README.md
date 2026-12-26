@@ -1,37 +1,39 @@
-# Support material
+# Support index
 
-Nothing in this folder is required to start a service. Deleting `support` leaves each service able to run on its own, and leaves Docker Compose able to run them together. Each service keeps its own `README.md` and `postman` collection next to its source.
+This folder contains documentation and API-testing material; applications do not need it to run.
 
-## Read these first
+For current launch commands, start with the [repository README](../README.md).
 
-| Document | Use it for |
+## What's here
+
+| Path | Purpose |
 |---|---|
-| [../README.md](../README.md) | Start one service, the bank, or the shop |
-| `<service>/README.md` | What that service owns, its API, and how to run it |
-| `<service>/postman/` | Call that service on its own port |
-| [postman/README.md](postman/README.md) | Call all seven services through the gateway |
+| [docs/](docs) | Current architecture, service ownership, database mappings, decisions, permissions, and system-design learning notes |
+| [docs/services/](docs/services) | Optional detailed gateway and Commerce guides |
+| [postman/](postman) | Combined seven-service workflow and shared Postman environment |
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | Current verification status and next work |
+| [archive/PROJECT_HISTORY.md](archive/PROJECT_HISTORY.md) | Earlier status checkpoints, preserved for reference |
+| [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | Coding-agent guidance; AGENTS.md is canonical |
 
-## Current design
+## Current implementation references
 
-| Document | Use it for |
+| Question | Document |
 |---|---|
-| [docs/SERVICE_CATALOG.md](docs/SERVICE_CATALOG.md) | Who owns which business |
-| [docs/SERVICE_DEPENDENCIES.md](docs/SERVICE_DEPENDENCIES.md) | Who calls whom |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | End-to-end workflows |
-| [docs/SCALE_100M_DAU.md](docs/SCALE_100M_DAU.md) | How commerce and banking are shaped for large traffic |
-| [docs/architecture/PLATFORM_BLUEPRINT.md](docs/architecture/PLATFORM_BLUEPRINT.md) | API and event contract |
-| [docs/architecture/HLD.md](docs/architecture/HLD.md) | High-level design |
-| [docs/architecture/LLD.md](docs/architecture/LLD.md) | Low-level design |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Technical decisions |
-| [DATABASE_DESIGN.md](DATABASE_DESIGN.md) | Schema ownership |
-| [docs/PERMISSIONS.md](docs/PERMISSIONS.md) | Permission names |
-| [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) | How a development session is recorded |
-| [docs/system-design/README.md](docs/system-design/README.md) | Topic notes on ledgers, sagas, and tokens. Learning material, not a build checklist |
+| Who owns each service? | [docs/SERVICE_CATALOG.md](docs/SERVICE_CATALOG.md) |
+| How do services communicate? | [docs/SERVICE_DEPENDENCIES.md](docs/SERVICE_DEPENDENCIES.md) |
+| What does the platform do today? | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), then [docs/architecture/SYSTEM_MAP.md](docs/architecture/SYSTEM_MAP.md) |
+| Where are tables and schemas documented? | [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md) |
+| How are permissions named? | [docs/PERMISSIONS.md](docs/PERMISSIONS.md) |
+| How is development work recorded? | [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) |
+| How do I test the API? | [postman/README.md](postman/README.md) |
 
-## Older notes
+## Design and learning material
 
-| Document | Use it for |
-|---|---|
-| [notes/](notes) | Package maps and diagrams that used to live inside service folders. Prefer the service README when they disagree |
-| [PROJECT_STATUS.md](PROJECT_STATUS.md) | Session log. Trust the newest checkpoint at the top |
-| [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | Instructions for coding agents |
+- [docs/architecture/PLATFORM_DESIGN_REFERENCE.md](docs/architecture/PLATFORM_DESIGN_REFERENCE.md), [HLD.md](docs/architecture/HLD.md), and [LLD.md](docs/architecture/LLD.md) are design references, not current implementation contracts; use [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the service catalog for actual behavior.
+- [docs/system-design/README.md](docs/system-design/README.md) indexes topic notes on ledgers, sagas, tokens, resilience, and operations. These are learning references, not a feature checklist.
+- [docs/SCALE_100M_DAU.md](docs/SCALE_100M_DAU.md) contains scale-design notes.
+
+## Optional detailed guides
+
+- [API gateway walkthrough](docs/services/api-gateway/HOW-IT-WORKS.md)
+- Commerce: [package map](docs/services/commerce/PACKAGE-STRUCTURE.md), [architecture and flows](docs/services/commerce/COMMERCE_SERVICE_ARCHITECTURE.md), and [refactor inventory](docs/services/commerce/FEATURE-FIRST-REFACTOR.md)

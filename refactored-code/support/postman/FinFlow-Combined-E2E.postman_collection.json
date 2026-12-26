@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "FinFlow - Combined Platform E2E (via API Gateway)",
-    "description": "End-to-end combined collection exercising all 7 platform services through api-gateway (http://localhost:18080). Run folders 00 to 06 in order. Identity login automatically saves accessToken for downstream services (Wallet, Account, Commerce, Lending, Notification).",
+    "description": "End-to-end collection for the existing seven-service API workflow through api-gateway (http://localhost:18080). Run folders 00 to 06 in order. Identity login automatically saves accessToken for downstream services (Wallet, Account, Commerce, Lending, Notification). Chat and streaming are not covered by this collection.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -114,7 +114,7 @@
                 "exec": [
                   "pm.test('Registered (201)', () => pm.response.to.have.status(201));",
                   "const body = pm.response.json();",
-                  "if (body.verificationToken) pm.collectionVariables.set('verificationToken', body.verificationToken);",
+                  "if (body.token) pm.collectionVariables.set('verificationToken', body.token);",
                   "if (body.userId) pm.collectionVariables.set('userId', String(body.userId));"
                 ]
               }

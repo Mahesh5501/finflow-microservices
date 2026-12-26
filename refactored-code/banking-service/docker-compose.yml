@@ -1,0 +1,47 @@
+name: finflow
+
+services:
+  banking-service:
+    restart: unless-stopped
+    networks: [finflow-net]
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build:
+      context: ..
+      dockerfile: banking-service/Dockerfile
+    image: finflow/banking-service
+    container_name: banking-service
+    ports: ["18085:18085"]
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx256m -XX:+ExitOnOutOfMemoryError"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      IDENTITY_JWKS_URL: http://identity-service:18081/.well-known/jwks.json
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?run start.sh or start.cmd}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      DB_URL: jdbc:mysql://mysql:3306/account
+      DB_USERNAME: account_svc
+      DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/account
+      SPRING_DATASOURCE_USERNAME: account_svc
+      SPRING_DATASOURCE_PASSWORD: ${ACCOUNT_DB_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18085 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+networks:
+  finflow-net:
+    external: true
+    name: finflow-net

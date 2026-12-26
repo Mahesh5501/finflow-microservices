@@ -28,15 +28,13 @@ GET routes may retry. POST routes are not retried. If a circuit opens, the gatew
 
 ## Run
 
-Install the shared library once, start infrastructure, then start the gateway:
+Start the shared infrastructure and gateway:
 
 ```bash
-cd finflow-common && mvn -B -DskipTests install
-./scripts/run-infra.sh
-./scripts/run-service.sh api-gateway
+./start.sh api-gateway
 ```
 
-Health is `http://localhost:18080/actuator/health`. A routed call also needs that target service running. Start the bank with `./scripts/run-bank.sh`, the shop with `./scripts/run-commerce.sh`, or both with `./scripts/run-all.sh`.
+Health is `http://localhost:18080/actuator/health`. A routed call also needs its target service running; start peers individually, for example `./start.sh identity-service` or `./start.sh banking-service`.
 
 ## Postman
 
@@ -48,4 +46,4 @@ Health is `http://localhost:18080/actuator/health`. A routed call also needs tha
 
 Redis rate limiting allows traffic when Redis is down. The size check uses `Content-Length` and does not cap a chunked body. Prometheus is open on the local network. This gateway is for the local simulation, not a public production edge.
 
-A longer explanation of filters and failure cases is in [../support/notes/api-gateway/HOW-IT-WORKS.md](../support/notes/api-gateway/HOW-IT-WORKS.md).
+A longer explanation of filters and failure cases is in [../support/docs/services/api-gateway/HOW-IT-WORKS.md](../support/docs/services/api-gateway/HOW-IT-WORKS.md).

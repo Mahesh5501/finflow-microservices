@@ -56,7 +56,7 @@ flowchart LR
     ns["notification_svc"] --> N
 ```
 
-- `infra/mysql/init/01-create-schemas.sh` creates one schema and one user per service and grants privileges
+- `infrastructure/mysql/init/01-create-schemas.sh` creates one schema and one user per service and grants privileges
   **only** on that schema. A service physically cannot read another's tables.
 - Each service owns its Flyway migrations in `src/main/resources/db/migration` and runs with
   `spring.jpa.hibernate.ddl-auto=validate`.

@@ -1,0 +1,48 @@
+name: finflow
+
+services:
+  credit-service:
+    restart: unless-stopped
+    networks: [finflow-net]
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build:
+      context: ..
+      dockerfile: credit-service/Dockerfile
+    image: finflow/credit-service
+    container_name: credit-service
+    ports: ["18086:18086"]
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-docker}
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx256m -XX:+ExitOnOutOfMemoryError"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      IDENTITY_JWKS_URL: http://identity-service:18081/.well-known/jwks.json
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?run start.sh or start.cmd}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      DB_URL: jdbc:mysql://mysql:3306/credit
+      DB_USERNAME: lending_svc
+      DB_PASSWORD: ${LENDING_DB_PASSWORD:?}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/credit
+      SPRING_DATASOURCE_USERNAME: lending_svc
+      SPRING_DATASOURCE_PASSWORD: ${LENDING_DB_PASSWORD:?}
+      CARD_PAN_HMAC_KEY: ${CARD_PAN_HMAC_KEY:?run start.sh or start.cmd}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18086 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+networks:
+  finflow-net:
+    external: true
+    name: finflow-net

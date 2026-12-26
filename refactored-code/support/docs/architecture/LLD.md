@@ -1,8 +1,9 @@
 # FinFlow Digital Banking Platform — Low-Level Design (LLD)
 
-> Binding contracts: [`PLATFORM_BLUEPRINT.md`](PLATFORM_BLUEPRINT.md). System view: [`HLD.md`](HLD.md).
-> Class names below are the **design names** per the blueprint conventions; implementations may
-> differ slightly in naming while keeping the same responsibilities, tables, topics and event types.
+> Target low-level design, not a binding contract for current code. For implemented behavior, use
+> [`../ARCHITECTURE.md`](../ARCHITECTURE.md), [`../DATABASE_DESIGN.md`](../DATABASE_DESIGN.md), and the
+> service source/READMEs. Intended platform design: [`PLATFORM_DESIGN_REFERENCE.md`](PLATFORM_DESIGN_REFERENCE.md).
+> Class names below are design names and may differ from implementation.
 
 > Compliance: rails, card networks, bureau and KYC vendors are simulated. No PCI DSS or regulatory claim.
 

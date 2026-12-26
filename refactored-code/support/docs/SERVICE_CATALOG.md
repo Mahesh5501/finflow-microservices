@@ -1,6 +1,6 @@
 # FinFlow service catalog
 
-Nine independent Maven applications use Java 21 and Spring Boot 3.5.6. They run in the Compose apps profile and on the host JVM. `finflow-common` is a shared library (`com.finflow:finflow-common:1.0.0`), not a service. Credit cards and loans belong to credit-service. The plain-language map is [architecture/SYSTEM_MAP.md](architecture/SYSTEM_MAP.md).
+Nine independent Maven applications use Java 21 and Spring Boot 3.5.6. Each has an individual Compose file and can also run on the host JVM; all Docker apps attach to the shared `finflow-net`. `finflow-common` is a shared library (`com.finflow:finflow-common:1.0.0`), not a service. Credit cards and loans belong to credit-service. The plain-language map is [architecture/SYSTEM_MAP.md](architecture/SYSTEM_MAP.md).
 
 | Service / port | Ownership | Distinct technologies | Entry point under src/main/java |
 |---|---|---|---|
@@ -19,6 +19,6 @@ Business services also use Jakarta Validation, Actuator and H2 tests. Gateway ha
 - [PROJECT_STATUS.md](../PROJECT_STATUS.md): overall/per-service progress, test evidence and risks.
 - [ARCHITECTURE.md](ARCHITECTURE.md): end-to-end workflows, API inventory and configurations.
 - [SERVICE_DEPENDENCIES.md](SERVICE_DEPENDENCIES.md): communication and contract impact.
-- [DATABASE_DESIGN.md](../DATABASE_DESIGN.md): schema ownership and mappings.
+- [DATABASE_DESIGN.md](DATABASE_DESIGN.md): schema ownership and mappings.
 
 Root AGENTS.md covers current conventions; no service-specific copies were needed during setup. Update this catalog only when ownership, technology or entry points change.

@@ -11,7 +11,7 @@ the public JWKS and reacts to customer changes through the `identity.events` Kaf
 | Base package | `com.finflow.identity` |
 | Database / schema | MySQL `identity` (Flyway-managed, Hibernate `ddl-auto=validate`) |
 | Stack | Java 21, Spring Boot 3.5.6, Spring Security (stateless JWT), JPA, Flyway, Redis (rate limits), Kafka (transactional outbox), springdoc 2.8.13, Micrometer/Prometheus + Brave tracing |
-| Contract | [`support/docs/architecture/PLATFORM_BLUEPRINT.md`](../support/docs/architecture/PLATFORM_BLUEPRINT.md) §3 security, §4 API, §5 Kafka |
+| Current platform docs | [architecture](../support/docs/ARCHITECTURE.md), [permissions](../support/docs/PERMISSIONS.md), and [service dependencies](../support/docs/SERVICE_DEPENDENCIES.md) |
 
 ---
 
